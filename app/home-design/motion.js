@@ -1,4 +1,7 @@
 /* eslint-disable */
+import { getPublicCatalog } from '../../lib/catalog/client-catalog';
+import { isPublicNow, sortPublicRecords } from '../../lib/catalog/public-catalog';
+
 // Reviewed animation code adapted from the user supplied homepage; lifecycle is scoped to its mount.
 export function mountHomepage(root) {
 let stopped=false;const controller=new AbortController();const listeners=[];const listen=(node,type,fn,opts)=>{node.addEventListener(type,fn,opts);listeners.push(()=>node.removeEventListener(type,fn,opts))};const frames=new Set(), timers=new Set(), observers=[];
@@ -7,13 +10,13 @@ const setTimeout=(fn,ms)=>{const id=window.setTimeout(()=>{timers.delete(id);if(
 const addEventListener=(type,fn,opts={})=>window.addEventListener(type,fn,{...opts,signal:controller.signal});
 const IntersectionObserver=class extends window.IntersectionObserver{constructor(...args){super(...args);observers.push(this);}};
 root.classList.add('motion-ready');
-const cleanup=()=>{stopped=true;controller.abort();frames.forEach(id=>window.cancelAnimationFrame(id));timers.forEach(id=>window.clearTimeout(id));observers.forEach(o=>o.disconnect());listeners.forEach(remove=>remove());root.classList.remove('motion-ready','particles-on','menu-open');};
+const cleanup=()=>{stopped=true;controller.abort();frames.forEach(id=>window.cancelAnimationFrame(id));timers.forEach(id=>window.clearTimeout(id));observers.forEach(o=>o.disconnect());listeners.forEach(remove=>remove());root.classList.remove('motion-ready','menu-open');};
 try {
 
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const isMobile = () => innerWidth <= 860;
   const head = root.querySelector("#" + 'head'), prog = root.querySelector("#" + 'progress');
-  const hero = root.querySelector("#" + 'hero'), heroInner = root.querySelector("#" + 'heroInner');
+  const hero = root.querySelector("#hero");
   const mouse = {x:0,y:0,sx:0,sy:0,px:-9999,py:-9999};
   addEventListener('pointermove', e => { mouse.x = e.clientX/innerWidth*2-1; mouse.y = -(e.clientY/innerHeight*2-1); mouse.px=e.clientX; mouse.py=e.clientY; }, {passive:true});
 
@@ -90,7 +93,6 @@ try {
     if(prev.length && !reduced){ /* on resize, morph from current positions */ parts.forEach((p,i)=>{const q=prev[i%prev.length];p.x=q.x;p.y=q.y;p.vx=0;p.vy=0;p.d=0;}); }
     if(reduced){ parts.forEach(p=>{p.x=p.tx;p.y=p.ty;}); }
     particlesOK=parts.length>50;
-    root.classList.toggle('particles-on',particlesOK);
   }
   let pLast=0;
   function drawParticles(now){
@@ -116,34 +118,7 @@ try {
     pctx.globalCompositeOperation='source-over';
   }
 
-  /* ---------- statement: scroll-linked char fill ---------- */
-  const st=root.querySelector("#" + 'statement'); st.textContent=''; const chars=[];
-  st.dataset.text.split(/(【[^】]*】)/).forEach(seg=>{
-    const key=seg.startsWith('【'); const txt=key?seg.slice(1,-1):seg;
-    for(const ch of txt){const s=document.createElement('span');s.className='c'+(key?' k':'');s.textContent=ch;st.appendChild(s);chars.push(s);}
-  });
-  st.setAttribute('aria-label',st.textContent);
-  let filled=0;
-  function fillStatement(){
-    const r=st.getBoundingClientRect(); const vh=innerHeight;
-    const p=Math.min(1,Math.max(0,(vh*.85-r.top)/(r.height+vh*.35)));
-    const n=Math.round(p*chars.length);
-    if(n>filled) for(let i=filled;i<n;i++) chars[i].classList.add('on');
-    else for(let i=n;i<filled;i++) chars[i].classList.remove('on');
-    filled=n;
-  }
-
-  /* ---------- cinematic scene ---------- */
-  const scene=root.querySelector("#" + 'scene'), sm=root.querySelector("#" + 'sceneMedia');
-  const clamp=(v,a=0,b=1)=>Math.min(b,Math.max(a,v)), ease=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
-  function sceneUpdate(){
-    const r=scene.getBoundingClientRect(); const span=r.height-innerHeight;
-    const p=clamp(-r.top/span); const e=ease(clamp(p/.62));
-    const S=scene.style;
-    S.setProperty('--iy',(22*(1-e))+'%'); S.setProperty('--ix',(26*(1-e))+'%'); S.setProperty('--ir',(18*(1-e))+'px');
-    S.setProperty('--s',(1.28-.28*e).toFixed(4)); S.setProperty('--b',(10*(1-e)).toFixed(2)+'px'); S.setProperty('--br',(.92+.08*e).toFixed(3));
-    S.setProperty('--ov',clamp((p-.45)/.3).toFixed(3)); S.setProperty('--to',clamp((p-.55)/.25).toFixed(3)); S.setProperty('--lo',(1-clamp(p/.25)).toFixed(3));
-  }
+  const clamp = value => Math.min(1, Math.max(0, value));
 
   /* ---------- journey ---------- */
   const jSteps=[...root.querySelectorAll('.j-step')], jImgs=[...root.querySelectorAll('#jVisual img')];
@@ -166,7 +141,8 @@ try {
   }
   function journeyUpdate(){
     if(isMobile()) return;
-    const c=innerHeight*.5; let best=0, bd=1e9;
+    const c = parseFloat(getComputedStyle(jVisual).top) + jVisual.offsetHeight / 2;
+    let best=0, bd=1e9;
     jSteps.forEach((s,k)=>{const r=s.getBoundingClientRect(); const d=Math.abs(r.top+r.height/2-c); if(d<bd){bd=d;best=k;}});
     setJourney(best);
     const a=jSteps[0].getBoundingClientRect(), b=jSteps[jSteps.length-1].getBoundingClientRect();
@@ -195,31 +171,16 @@ try {
     prog.style.setProperty('--p',max>0?y/max:0);
     head.classList.toggle('light', y>hh-80);
     head.classList.toggle('dark', y>30 && y<=hh-80);
-    const hp=reduced ? 0 : clamp(y/hh);
-    heroInner.style.transform=reduced ? "none" : `translate3d(${mouse.sx*-8}px,${y*.35}px,0)`;
-    heroInner.style.opacity=(1-hp*1.5).toFixed(3);
-    heroInner.style.filter=hp>.02?`blur(${(hp*10).toFixed(1)}px)`:'';
-    pc.style.transform=`translate3d(0,${y*.35}px,0) scale(${1+hp*.15})`; pc.style.opacity=(1-hp*1.4).toFixed(3);
-    fillStatement(); if(!reduced) sceneUpdate(); journeyUpdate();
+    journeyUpdate();
   }
   let ticking=false;
   addEventListener('scroll',()=>{ if(!ticking){ticking=true;requestAnimationFrame(()=>{ticking=false;onScroll();});} },{passive:true});
   let rt; addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(()=>{heroGL&&heroGL.resize();bannerGL&&bannerGL.resize();buildParticles();onScroll();if(reduced)frame(performance.now());},150);});
 
-  const startParticles=()=>{ if(stopped)return; try{ buildParticles(); pStart=performance.now()+700; }catch(e){ particlesOK=false; root.classList.remove('particles-on'); } };
+  const startParticles=()=>{ if(stopped)return; try{ buildParticles(); pStart=performance.now()+700; }catch(e){ particlesOK=false; } };
   (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(startParticles);
   onScroll(); requestAnimationFrame(frame);
   if(reduced) setTimeout(()=>frame(performance.now()),100);
-
-  /* ---------- reveals ---------- */
-  const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}}),{threshold:.14,rootMargin:'0px 0px -6% 0px'});
-  root.querySelectorAll('.reveal,.offer div').forEach(el=>io.observe(el));
-  // A fully clipped tile has no intersection area, so observe its visible grid
-  // instead of waiting for the hidden tile to become visible by itself.
-  const tileObserver=new IntersectionObserver(entries=>entries.forEach(entry=>{
-    if(entry.isIntersecting){entry.target.querySelectorAll('.mask').forEach(tile=>tile.classList.add('in'));tileObserver.unobserve(entry.target);}
-  }),{threshold:0,rootMargin:'0px 0px -6% 0px'});
-  root.querySelectorAll('.grid-asym').forEach(grid=>tileObserver.observe(grid));
 
   /* ---------- 3D tilt cards ---------- */
   if(matchMedia('(hover:hover)').matches && !reduced) root.querySelectorAll('.role').forEach(card=>{
@@ -232,10 +193,12 @@ try {
   /* ---------- stories ---------- */
   const storyStage = root.querySelector('#stStage');
   const storyControls = root.querySelector('#stCtrl');
+  const storyMedia = root.querySelector('#stMedia');
+  const storyText = root.querySelector('#stText');
   const storyImages = [...root.querySelectorAll('#stMedia img')];
   const storyArticles = [...root.querySelectorAll('#stText article')];
   const storyButtons = [...storyControls.querySelectorAll('button')];
-  const storyInterval = 5000;
+  const storyInterval = Math.round(5000 / 1.5);
   let activeStory = 0;
   let storyVisible = false;
   let storyTimer;
@@ -275,10 +238,75 @@ try {
   storyButtons.forEach((button, index) => listen(button, 'click', () => showStory(index)));
   const storyObserver = new IntersectionObserver(([entry]) => {
     storyVisible = entry.isIntersecting && entry.intersectionRatio >= .2;
+    if (storyVisible) storyImages.forEach(image => { image.loading = "eager"; });
     scheduleStory();
   }, { threshold: .2 });
   storyObserver.observe(storyStage);
   listen(document, 'visibilitychange', scheduleStory);
+
+  // Add a small selection of current public material without delaying the built-in stories.
+  getPublicCatalog().then(async records => {
+    const usedCovers = new Set(storyImages.map(image => image.src));
+    const candidates = [];
+    for (const record of sortPublicRecords(records.filter(record => {
+      const item = record.payload;
+      return ['activity', 'content'].includes(record.kind) && isPublicNow(item)
+        && typeof item.title === 'string' && item.title.trim()
+        && !/^[【\[]?(测试|示例|演示)/.test(item.title.trim())
+        && typeof item.summary === 'string' && item.summary.trim()
+        && typeof item.cover === 'string';
+    }))) {
+      if (candidates.length >= 3) break;
+      let cover;
+      try { cover = new URL(record.payload.cover, location.href); } catch { continue; }
+      if (cover.origin !== location.origin || usedCovers.has(cover.href)) continue;
+      if (!cover.pathname.startsWith('/media/') && !(cover.pathname === '/api/files' && cover.searchParams.has('key'))) continue;
+      usedCovers.add(cover.href);
+      candidates.push({ record, cover });
+    }
+
+    const stories = await Promise.all(candidates.map(async ({ record, cover }) => {
+      const image = new Image();
+      image.alt = '';
+      image.src = cover.href;
+      try { await image.decode(); } catch { return null; }
+      return { record, image };
+    }));
+    if (stopped) return;
+    for (const story of stories) {
+      if (!story) continue;
+      const { record, image } = story;
+      const { title, summary } = record.payload;
+      const activity = record.kind === 'activity';
+      const index = storyImages.length;
+      const article = document.createElement('article');
+      article.inert = true;
+      const label = document.createElement('span');
+      label.className = 'eyebrow';
+      label.textContent = activity ? '成长活动' : '成长内容';
+      const heading = document.createElement('h3');
+      heading.textContent = title;
+      const description = document.createElement('p');
+      description.textContent = summary.length > 90 ? summary.slice(0, 90) + '…' : summary;
+      const link = document.createElement('a');
+      link.className = 'more';
+      link.href = (activity ? '/activities/' : '/content/') + encodeURIComponent(record.id);
+      link.textContent = '查看详情 ↗';
+      article.append(label, heading, description, link);
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.setAttribute('aria-pressed', 'false');
+      button.setAttribute('aria-label', title);
+      button.textContent = String(index + 1).padStart(2, '0') + (activity ? ' 成长活动' : ' 成长内容');
+      storyImages.push(image);
+      storyArticles.push(article);
+      storyButtons.push(button);
+      storyMedia.append(image);
+      storyText.append(article);
+      storyControls.append(button);
+      listen(button, 'click', () => showStory(index));
+    }
+  }).catch(() => {});
 
   /* ---------- form (front-end only) ---------- */
   const form=root.querySelector("#" + 'form'), msg=root.querySelector("#" + 'formMsg');
