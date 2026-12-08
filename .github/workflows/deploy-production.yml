@@ -19,19 +19,18 @@ on:
         default: true
         type: boolean
       pubkey_b64:
-        description: "Base64 PEM RSA public key to encrypt QR login URL and provisioned reviewer key"
+        description: "Base64 PEM RSA public key to encrypt provisioned reviewer key output"
         required: false
         default: ""
         type: string
 
 permissions:
   contents: read
-  checks: write
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 35
     steps:
       - name: Download verified release assets from GitHub Release
         env:
@@ -52,11 +51,10 @@ jobs:
           printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
           chmod 600 ~/.ssh/id_deploy
 
-      - name: Single-session atomic install & V3 provisioning on Tencent Cloud
+      - name: Parallel transfer, atomic install & V3 provisioning on Tencent Cloud
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          GH_SHA: ${{ github.sha }}
+          GH_REL: ${{ inputs.github_release }}
           SSH_TARGET: ${{ secrets.STAR_PLAN_SSH_HOST }}
           REL_TAG: ${{ inputs.release_tag }}
           DO_PROVISION: ${{ inputs.provision_demo }}
@@ -69,8 +67,11 @@ jobs:
             exit 1
           fi
 
+          mkdir -p /tmp/control-pkg
+          cp /tmp/release-pkg/manifest.json /tmp/release-pkg/install-node-release.mjs /tmp/control-pkg/
+
           if [[ "$DO_PROVISION" == "true" && -n "$PUB_B64" ]]; then
-            cat << 'EOF' > /tmp/release-pkg/sealed-provision.mjs
+            cat << 'EOF' > /tmp/control-pkg/sealed-provision.mjs
             import { execFileSync } from "node:child_process";
             import { readFileSync } from "node:fs";
             import { publicEncrypt, constants } from "node:crypto";
@@ -109,7 +110,7 @@ jobs:
 
             node -e '
               const fs = require("node:fs");
-              fs.writeFileSync("/tmp/release-pkg/provision-args.json", JSON.stringify({
+              fs.writeFileSync("/tmp/control-pkg/provision-args.json", JSON.stringify({
                 pubB64: process.env.PUB_B64,
                 stuPwd: process.env.STU_PWD,
                 entPwd: process.env.ENT_PWD,
@@ -117,65 +118,147 @@ jobs:
             '
           fi
 
-          tar -cf /tmp/payload.tar -C /tmp/release-pkg .
-          ls -lh /tmp/payload.tar
+          tar -cf /tmp/control.tar -C /tmp/control-pkg .
 
-          cat << 'EOF' > /tmp/run-single-ssh.mjs
+          cat << 'EOF' > /tmp/deploy-parallel.mjs
           import { spawn } from "node:child_process";
-          import { createReadStream } from "node:fs";
-          import { publicEncrypt, constants } from "node:crypto";
+          import { createReadStream, readFileSync } from "node:fs";
+          import path from "node:path";
 
           const sshTarget = process.env.SSH_TARGET;
           const relTag = process.env.REL_TAG;
-          const pubB64 = process.env.PUB_B64 || "";
-          const ghToken = process.env.GH_TOKEN || "";
-          const ghRepo = process.env.GH_REPO || "";
-          const ghSha = process.env.GH_SHA || "";
+          const ghRepo = process.env.GH_REPO;
+          const ghRel = process.env.GH_REL;
+          const stageDir = `/tmp/star-plan-${relTag}`;
+          const manifest = JSON.parse(readFileSync("/tmp/release-pkg/manifest.json", "utf8"));
 
-          function sealText(plain) {
-            if (!pubB64) return null;
-            const pubPem = Buffer.from(pubB64, "base64").toString("utf8");
-            return publicEncrypt(
-              { key: pubPem, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: "sha256" },
-              Buffer.from(plain, "utf8"),
-            ).toString("base64");
+          const baseSshArgs = [
+            "-T",
+            "-i",
+            `${process.env.HOME}/.ssh/id_deploy`,
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "Compression=no",
+            "-o",
+            "StrictHostKeyChecking=accept-new",
+            "-o",
+            "ConnectTimeout=20",
+            "-o",
+            "ServerAliveInterval=15",
+            "-o",
+            "ServerAliveCountMax=30",
+            sshTarget,
+          ];
+
+          function cleanLines(text) {
+            return text
+              .split(/\r?\n/)
+              .filter((l) => !l.includes("██") && !l.includes("up.yd.qcloud.com/qr/") && !l.includes("****") && !l.includes("微信扫码") && !l.includes("WeChat to scan"))
+              .join("\n")
+              .trim();
           }
 
-          async function publishCheckSummary(title, summary, status = "in_progress", conclusion = undefined) {
-            if (!ghToken || !ghRepo || !ghSha) return;
-            try {
-              const body = {
-                name: "wechat-2fa-handshake",
-                head_sha: ghSha,
-                status,
-                ...(conclusion ? { conclusion } : {}),
-                output: { title, summary },
+          function runSshWithFile(remoteScript, localFilePath = null, label = "ssh") {
+            return new Promise((resolve, reject) => {
+              const t0 = Date.now();
+              const child = spawn("ssh", [...baseSshArgs, remoteScript], { stdio: ["pipe", "pipe", "pipe"] });
+              let started = false;
+              let out = "";
+
+              const onData = (buf) => {
+                const text = buf.toString("utf8");
+                out += text;
+                const cleaned = cleanLines(text);
+                if (cleaned) console.log(`[${label}] ${cleaned}`);
+
+                if (!started && out.includes("__READY__")) {
+                  started = true;
+                  if (localFilePath) {
+                    const rs = createReadStream(localFilePath);
+                    rs.on("error", (e) => child.stdin.destroy(e));
+                    rs.pipe(child.stdin);
+                  } else {
+                    child.stdin.end();
+                  }
+                }
               };
-              await fetch(`https://api.github.com/repos/${ghRepo}/check-runs`, {
-                method: "POST",
-                headers: {
-                  Authorization: `Bearer ${ghToken}`,
-                  Accept: "application/vnd.github+json",
-                  "Content-Type": "application/json",
-                  "User-Agent": "ja-starlight-deployer",
-                },
-                body: JSON.stringify(body),
+
+              child.stdout.on("data", onData);
+              child.stderr.on("data", onData);
+              child.on("error", reject);
+              child.on("close", (code) => {
+                const elapsed = ((Date.now() - t0) / 1000).toFixed(1);
+                if (code === 0) resolve({ out, elapsed });
+                else reject(new Error(`[${label}] exited with code ${code} after ${elapsed}s`));
               });
-            } catch (e) {
-              console.error("Check-run update error:", e.message);
-            }
+            });
           }
 
-          const remoteCmd = [
+          console.log("=== Phase 1: Stage control files & try direct CDN pre-fetch on host ===");
+          const initCmd = [
             "set -euo pipefail",
-            "echo __SSH_AUTH_READY__",
-            `REL_TAG='${relTag}'`,
-            'STAGE="/tmp/star-plan-$REL_TAG"',
-            'rm -rf "$STAGE"',
-            'mkdir -m 700 "$STAGE"',
-            "trap 'rm -rf \"$STAGE\"' EXIT",
+            "echo __READY__",
+            `STAGE='${stageDir}'`,
+            'rm -rf "$STAGE" && mkdir -m 700 "$STAGE"',
             'tar -xf - -C "$STAGE"',
-            'if [ "$(readlink /srv/star-plan/current || true)" != "/srv/star-plan/releases/$REL_TAG" ]; then sudo -n /opt/node-v24.20.0-linux-x64/bin/node "$STAGE/install-node-release.mjs" "$REL_TAG"; else echo "Release already active"; fi',
+            `for p in ${manifest.parts.map((p) => p.name).join(" ")}; do (curl --connect-timeout 6 --max-time 45 -fsSL "https://github.com/${ghRepo}/releases/download/${ghRel}/$p" -o "$STAGE/$p" || rm -f "$STAGE/$p") & done; wait`,
+            `/opt/node-v24.20.0-linux-x64/bin/node -e '
+              const fs = require("node:fs"), crypto = require("node:crypto");
+              const m = JSON.parse(fs.readFileSync("${stageDir}/manifest.json", "utf8"));
+              for (const p of m.parts) {
+                const fp = "${stageDir}/" + p.name;
+                if (fs.existsSync(fp)) {
+                  const b = fs.readFileSync(fp);
+                  const h = crypto.createHash("sha256").update(b).digest("hex");
+                  if (b.length === p.bytes && h === p.sha256) console.log("VALID_PART=" + p.name);
+                  else fs.unlinkSync(fp);
+                }
+              }
+            '`,
+          ].join(" && ");
+
+          const initRes = await runSshWithFile(initCmd, "/tmp/control.tar", "init");
+          const validParts = new Set(
+            [...initRes.out.matchAll(/VALID_PART=(archive\.part\d+)/g)].map((m) => m[1]),
+          );
+          const missingParts = manifest.parts.filter((p) => !validParts.has(p.name));
+          console.log(`Direct host pre-fetch obtained ${validParts.size}/${manifest.parts.length} parts; ${missingParts.length} parts need parallel SSH stream.`);
+
+          if (missingParts.length > 0) {
+            console.log("=== Phase 2: Streaming remaining parts over 6 parallel SSH channels ===");
+            await Promise.all(
+              missingParts.map(async (part) => {
+                const localPart = path.join("/tmp/release-pkg", part.name);
+                for (let attempt = 1; attempt <= 3; attempt++) {
+                  try {
+                    const cmd = [
+                      "set -euo pipefail",
+                      "echo __READY__",
+                      `cat > '${stageDir}/${part.name}'`,
+                      `ACTUAL=$(sha256sum '${stageDir}/${part.name}' | awk '{print $1}')`,
+                      `if [ "$ACTUAL" != '${part.sha256}' ]; then echo "Hash mismatch on ${part.name}"; exit 1; fi`,
+                      `echo "UPLOADED_OK=${part.name}"`,
+                    ].join(" && ");
+                    const res = await runSshWithFile(cmd, localPart, part.name);
+                    console.log(`[${part.name}] Verified (${(part.bytes / 1048576).toFixed(2)} MiB) in ${res.elapsed}s`);
+                    return;
+                  } catch (err) {
+                    console.warn(`[${part.name}] Attempt ${attempt} failed: ${err.message}`);
+                    if (attempt === 3) throw err;
+                  }
+                }
+              }),
+            );
+          }
+
+          console.log("=== Phase 3: Atomic release install, V3 4-portal provisioning & loopback verification ===");
+          const installCmd = [
+            "set -euo pipefail",
+            "echo __READY__",
+            `STAGE='${stageDir}'`,
+            "trap 'rm -rf \"$STAGE\"' EXIT",
+            `if [ "$(readlink /srv/star-plan/current || true)" != "/srv/star-plan/releases/${relTag}" ]; then sudo -n /opt/node-v24.20.0-linux-x64/bin/node "$STAGE/install-node-release.mjs" '${relTag}'; else echo "Release already active"; fi`,
             'echo "CURRENT_RELEASE=$(readlink /srv/star-plan/current)"',
             'echo "SERVICES_ACTIVE=$(systemctl is-active nginx star-plan | tr \'\\n\' \' \')"',
             'if [ -f "$STAGE/sealed-provision.mjs" ]; then sudo -n /opt/node-v24.20.0-linux-x64/bin/node "$STAGE/sealed-provision.mjs"; fi',
@@ -186,72 +269,11 @@ jobs:
             "echo __DEPLOY_ALL_DONE__",
           ].join(" && ");
 
-          const child = spawn(
-            "ssh",
-            [
-              "-T",
-              "-i",
-              `${process.env.HOME}/.ssh/id_deploy`,
-              "-o",
-              "BatchMode=yes",
-              "-o",
-              "StrictHostKeyChecking=accept-new",
-              "-o",
-              "ConnectTimeout=15",
-              "-o",
-              "ServerAliveInterval=15",
-              "-o",
-              "ServerAliveCountMax=30",
-              sshTarget,
-              remoteCmd,
-            ],
-            { stdio: ["pipe", "pipe", "pipe"] },
-          );
-
-          let authReady = false;
-          let fullOut = "";
-          let lastQr = "";
-
-          const onData = (buf) => {
-            const text = buf.toString("utf8");
-            fullOut += text;
-
-            const m = text.match(/https:\/\/up\.yd\.qcloud\.com\/qr\/\?[^\s*]+/);
-            if (m && m[0] !== lastQr) {
-              lastQr = m[0];
-              const sealedQr = sealText(lastQr);
-              console.log("Awaiting Tencent Cloud WeChat 2FA approval...");
-              if (sealedQr) {
-                console.log("SEALED_QR=" + sealedQr);
-                publishCheckSummary("Awaiting WeChat 2FA Scan", `SEALED_QR=${sealedQr}`, "in_progress");
-              }
-            }
-
-            const filtered = text
-              .split(/\r?\n/)
-              .filter((l) => !l.includes("██") && !l.includes("up.yd.qcloud.com/qr/"))
-              .join("\n");
-            if (filtered.trim()) {
-              console.log(filtered);
-            }
-
-            if (!authReady && fullOut.includes("__SSH_AUTH_READY__")) {
-              authReady = true;
-              console.log("SSH session authenticated! Streaming verified release bundle...");
-              publishCheckSummary("WeChat 2FA Approved - Installing Release", "Authenticated", "completed", "success");
-              createReadStream("/tmp/payload.tar").pipe(child.stdin);
-            }
-          };
-
-          child.stdout.on("data", onData);
-          child.stderr.on("data", onData);
-
-          child.on("close", (code) => {
-            if (code !== 0 || !fullOut.includes("__DEPLOY_ALL_DONE__")) {
-              process.exit(code || 1);
-            }
-            process.exit(0);
-          });
+          const finalRes = await runSshWithFile(installCmd, null, "install");
+          if (!finalRes.out.includes("__DEPLOY_ALL_DONE__")) {
+            throw new Error("Install phase did not reach __DEPLOY_ALL_DONE__");
+          }
+          console.log("=== ALL PHASES SUCCEEDED ===");
           EOF
 
-          node /tmp/run-single-ssh.mjs
+          node /tmp/deploy-parallel.mjs
