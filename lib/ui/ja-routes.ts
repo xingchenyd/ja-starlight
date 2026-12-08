@@ -1,25 +1,34 @@
 export const JA_TABS = [
-  "pulse",
+  "dashboard",
+  "publish-content",
+  "publish-activities",
   "review",
-  "registrations",
-  "organizations",
-  "publish",
-  "records",
-  "feedback",
-  "integrity",
-  "audit",
+  "operations",
   "keys",
+  "system",
+  "security",
 ] as const;
 
 export type JATab = (typeof JA_TABS)[number];
 
+const LEGACY_JA_TAB_ALIASES: Record<string, JATab> = {
+  pulse: "dashboard",
+  publish: "publish-content",
+  organizations: "review",
+  registrations: "publish-activities",
+  records: "operations",
+  feedback: "operations",
+  integrity: "security",
+  audit: "security",
+};
+
 export function normalizeJATab(tab: unknown): JATab {
-  return typeof tab === "string" && (JA_TABS as readonly string[]).includes(tab)
-    ? (tab as JATab)
-    : "pulse";
+  if (typeof tab !== "string") return "dashboard";
+  if ((JA_TABS as readonly string[]).includes(tab)) return tab as JATab;
+  return LEGACY_JA_TAB_ALIASES[tab] || "dashboard";
 }
 
-export function jaConsolePath(tab: unknown = "pulse") {
+export function jaConsolePath(tab: unknown = "dashboard") {
   return `/ja-console/${normalizeJATab(tab)}`;
 }
 
@@ -29,5 +38,5 @@ export function jaConsoleLocation(pathname: string) {
 }
 
 export function jaLoginReturnPath(value: string | null) {
-  return JA_TABS.some(tab => jaConsolePath(tab) === value) ? value! : jaConsolePath();
+  return JA_TABS.some((tab) => jaConsolePath(tab) === value) ? value! : jaConsolePath("dashboard");
 }

@@ -1,26 +1,23 @@
-/* eslint-disable @next/next/no-img-element, @next/next/no-html-link-for-pages, jsx-a11y/media-has-caption */
+/* eslint-disable @next/next/no-img-element, @next/next/no-html-link-for-pages */
 "use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
 import BrandLogo from "../components/BrandLogo";
 import WorkspaceMenu from "../components/ui/WorkspaceMenu";
-import { scopedFetch } from "../../lib/campus/client";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { RichBlock, RegistrationField } from "../data";
+import WeChatArticleEditor, { estimateReadingTime } from "../components/WeChatArticleEditor";
 import RegistrationFormEditor from "../components/RegistrationForm";
-import PublicationImages from "../components/PublicationImages";
-import { answerLabel, answerText, defaultRegistrationFields, validateRegistrationFields } from "../../lib/services/registration-form";
 import ChallengeEditor from "../components/ChallengeEditor";
-import ChallengeBrief from "../components/ChallengeBrief";
-import { ChallengeReviewDesk } from "../components/ChallengeWorkspace";
-import { activityCategories, normalizeChallenge, validateChallenge } from "../../lib/challenges/model";
+import PublicRichContent from "../components/PublicRichContent";
 import { PageTransition, runViewTransition, type TransitionDirection } from "../components/motion";
 import { SidePanel, ToastProvider, useToast } from "../components/ui";
-import {
-  JA_TABS,
-  jaConsoleLocation,
-  jaConsolePath,
-  normalizeJATab,
-  type JATab,
-} from "../../lib/ui/ja-routes";
+import type { RegistrationField, RichBlock } from "../data";
+import { defaultRegistrationFields, answerLabel, answerText } from "../../lib/services/registration-form";
+import { normalizeChallenge } from "../../lib/challenges/model";
+import { scopedFetch } from "../../lib/campus/client";
+import { jaConsoleLocation, jaConsolePath, normalizeJATab } from "../../lib/ui/ja-routes";
+import { normalizeReviewTab, reviewConsoleLocation, reviewConsolePath } from "../../lib/ui/review-routes";
+import AnalyticsDashboardPanel from "./AnalyticsDashboardPanel";
+import OperationsAndPortraitPanel from "./OperationsAndPortraitPanel";
 
 type RecordItem = {
   id: string;
@@ -30,14 +27,20 @@ type RecordItem = {
   version: number;
   updatedAt: string;
 };
-type Log = {
-  id: number;
-  actorId: string;
-  action: string;
-  targetType: string;
-  targetId: string;
+
+type Organization = {
+  id: string;
+  ownerId: string;
+  name: string;
+  creditCode: string;
+  avatarUrl?: string;
+  verificationStatus: string;
+  verifiedAt?: string | null;
   createdAt: string;
+  updatedAt: string;
+  profile?: Record<string, unknown> | null;
 };
+
 type Registration = {
   id: string;
   activityId: string;
@@ -47,2450 +50,1506 @@ type Registration = {
   answers: Record<string, string>;
   formFields?: RegistrationField[];
   status: string;
+  attendanceStatus?: string;
   createdAt: string;
   reviewNote?: string;
-  reviewedAt?: string | null;
-};
-type ManagedComment = {
-  id: string;
-  contentId: string;
-  contentTitle: string;
-  authorName: string;
-  body: string;
-  replyBody?: string;
-  repliedBy?: string;
-  createdAt: string;
-};
-type Organization = { id: string; ownerId: string; name: string; creditCode: string; verificationStatus: string; verifiedAt?: string | null; createdAt: string; updatedAt: string };
-type Field = { id: string; label: string; type: string; required: boolean };
-const reviewable = ["activity", "content"];
-const contentCategories = [
-  "技能成长",
-  "活动分享",
-  "企业曝光",
-  "职业探索",
-  "简历面试",
-  "公益实践",
-];
-const jobCategories = [
-  "产品运营",
-  "技术研发",
-  "数据分析",
-  "品牌内容",
-  "智能制造",
-  "金融与商业",
-  "项目实践",
-  "公益实践",
-];
-const kindName = (kind: string) =>
-  kind === "job"
-    ? "实习/项目"
-    : kind === "activity"
-      ? "成长活动"
-      : kind === "content"
-        ? "成长内容"
-        : kind === "blacklist"
-          ? "诚信记录"
-          : "企业资料";
-const stateName = (state: unknown) =>
-  state === "approved" ? "已发布" : state === "draft" ? "草稿" : state === "rejected" ? "已退回" : "待审核";
-const orderOf = (item: RecordItem) => Number(item.payload.sortOrder) > 0 ? Number(item.payload.sortOrder) : Number.MAX_SAFE_INTEGER;
-const publisherOf = (item: RecordItem) =>
-  String(item.payload.company || item.payload.publisher || "湖南平台");
-const reviewRiskOf = (item: RecordItem) => {
-  const issues: string[] = [];
-  const payload = item.payload;
-  const blocks = (payload.bodyBlocks as RichBlock[] | undefined) || [];
-  if (String(payload.summary || "").trim().length < 20)
-    issues.push("简介过短");
-  if (item.kind === "job") {
-    if (!String(payload.logoUrl || payload.logo || "").trim()) issues.push("缺少企业 Logo");
-    if (!String(payload.contactEmail || "").includes("@")) issues.push("投递邮箱需核验");
-    if (!Array.isArray(payload.responsibilities) || payload.responsibilities.length < 2) issues.push("岗位职责不完整");
-    if (!Array.isArray(payload.requirements) || payload.requirements.length < 2) issues.push("能力要求不完整");
-  } else {
-    if (!String(payload.cover || "").trim()) issues.push("缺少封面");
-    if (!blocks.length) issues.push("缺少正文内容");
-  }
-  if (item.kind === "activity") {
-    if (!String(payload.date || "").trim()) issues.push("未设置活动日期");
-    if (!String(payload.place || "").trim()) issues.push("未设置活动地点");
-    const fields = (payload.registrationFields as Field[] | undefined) || [];
-    if (!fields.length) issues.push("未配置报名字段");
-  }
-  if (item.kind === "content" && !String(payload.category || "").trim())
-    issues.push("未选择内容分类");
-  const serialized = JSON.stringify(payload);
-  if (/https?:\/\//i.test(serialized)) issues.push("包含外部链接，需核验");
-  const age = Date.now() - new Date(item.updatedAt).getTime();
-  if (Number.isFinite(age) && age > 7 * 86400000) issues.push("已等待超过 7 天");
-  const level = issues.length >= 4 ? "high" : issues.length >= 2 ? "medium" : "low";
-  return { issues, level, score: Math.max(20, 100 - issues.length * 18) };
-};
-function useDialogEscape(close: () => void) {
-  useEffect(() => {
-    const previous = document.body.style.overflow;
-    const onKeyDown = (event: KeyboardEvent) => event.key === "Escape" && close();
-    document.body.style.overflow = "hidden";
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.body.style.overflow = previous;
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [close]);
-}
-const abilityOptions = [
-  "表达沟通",
-  "问题解决",
-  "行业认知",
-  "项目管理",
-  "创新思维",
-  "团队协作",
-  "社会责任",
-  "数据分析",
-];
-const adminStarterBlocks: Record<"activity" | "content", RichBlock[]> = {
-  activity: [
-    { id: "a1", type: "heading", title: "活动背景" },
-    {
-      id: "a2",
-      type: "text",
-      text: "说明活动面向谁、解决什么成长问题、学生需要完成什么任务。",
-    },
-    {
-      id: "a3",
-      type: "agenda",
-      title: "09:00-09:30 签到｜09:30-11:00 主题体验｜11:00-12:00 复盘输出",
-    },
-  ],
-  content: [
-    { id: "c1", type: "heading", title: "学习目标" },
-    {
-      id: "c2",
-      type: "text",
-      text: "说明这篇内容/视频可以帮助学生解决什么问题。",
-    },
-    {
-      id: "c3",
-      type: "card",
-      title: "关联活动或机会",
-      text: "可写入关联活动、企业或实习项目，后续数据库阶段只保存对象 ID。",
-    },
-  ],
 };
 
+type AuditLog = {
+  id: number;
+  actorId: string;
+  action: string;
+  targetType: string;
+  targetId: string;
+  createdAt: string;
+};
+
+type KeyRecord = {
+  id: string;
+  label: string;
+  key_prefix: string;
+  status: string;
+  credential_role?: string;
+  last_used_at?: string | null;
+  created_at: string;
+  revoked_at?: string | null;
+};
+
+type UserAccountRow = {
+  id: string;
+  email: string;
+  name: string;
+  role: string;
+  status: string;
+  isStarPartner?: number | boolean;
+  createdAt: string;
+};
+
+const contentCategories = ["职业探索", "技能成长", "简历面试", "活动分享", "企业曝光", "公益实践"];
+const campCategories = ["训练营", "共创营", "企业命题", "主题工作坊", "企业参访", "创新竞赛", "商业实践"];
+
 export default function JAConsole({
-  ...props
+  operator,
+  initialTab = "dashboard",
+  portalMode = "tech",
 }: {
   operator: string;
   initialTab?: string;
+  portalMode?: "tech" | "review";
 }) {
   return (
     <ToastProvider>
-      <JAConsoleWorkspace {...props} />
+      <GovernanceConsoleInner operator={operator} initialTab={initialTab} portalMode={portalMode} />
     </ToastProvider>
   );
 }
 
-function JAConsoleWorkspace({
+function GovernanceConsoleInner({
   operator,
   initialTab,
+  portalMode,
 }: {
   operator: string;
-  initialTab?: string;
+  initialTab: string;
+  portalMode: "tech" | "review";
 }) {
+  const isTechPortal = portalMode === "tech";
   const { show } = useToast();
-  const [tab, setActiveTab] = useState<JATab>(() => normalizeJATab(initialTab)),
-    [direction, setDirection] = useState<TransitionDirection>("none"),
-    [records, setRecords] = useState<RecordItem[]>([]),
-    [logs, setLogs] = useState<Log[]>([]),
-    [registrations, setRegistrations] = useState<Registration[]>([]),
-    [organizations, setOrganizations] = useState<Organization[]>([]),
-    [selectedId, setSelectedId] = useState(""),
-    [reason, setReason] = useState(""),
-    [loading, setLoading] = useState(true),
-    [loadError, setLoadError] = useState("");
-  const scrollPositions = useRef(new Map<JATab, number>());
-  const navigationPending = useRef(false);
-  const directionFor = useCallback(
-    (current: JATab, next: JATab): TransitionDirection =>
-      JA_TABS.indexOf(next) >= JA_TABS.indexOf(current) ? "forward" : "back",
+  const flash = useCallback(
+    (msg: string) => show(msg, /失败|错误|无权|必填|请填写/.test(msg) ? "error" : "success"),
+    [show],
+  );
+
+  const normalizeTab = useCallback(
+    (t: string) => (isTechPortal ? normalizeJATab(t) : normalizeReviewTab(t)),
+    [isTechPortal],
+  );
+  const pathForTab = useCallback(
+    (t: string) => (isTechPortal ? jaConsolePath(t) : reviewConsolePath(t)),
+    [isTechPortal],
+  );
+
+  const [tab, setTab] = useState<string>(() => normalizeTab(initialTab));
+  const [direction, setDirection] = useState<TransitionDirection>("none");
+
+  const [records, setRecords] = useState<RecordItem[]>([]);
+  const [organizations, setOrganizations] = useState<Organization[]>([]);
+  const [registrations, setRegistrations] = useState<Registration[]>([]);
+  const [logs, setLogs] = useState<AuditLog[]>([]);
+  const [users, setUsers] = useState<UserAccountRow[]>([]);
+  const [settings, setSettings] = useState<Record<string, string>>({});
+  const [systemHealth, setSystemHealth] = useState<Record<string, number> | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  // Content Publisher state
+  const [editingContentId, setEditingContentId] = useState("");
+  const [cTitle, setCTitle] = useState("");
+  const [cSummary, setCSummary] = useState("");
+  const [cCategory, setCCategory] = useState("职业探索");
+  const [cMediaType, setCMediaType] = useState<"article" | "video">("article");
+  const [cCover, setCCover] = useState("/media/ja-official-forum.jpg");
+  const [cBlocks, setCBlocks] = useState<RichBlock[]>([]);
+  const [publishingContent, setPublishingContent] = useState(false);
+
+  // Activity (Training Camp / Co-creation Camp) Publisher & Registration state
+  const [actSubView, setActSubView] = useState<"editor" | "registrations">("editor");
+  const [editingActivityId, setEditingActivityId] = useState("");
+  const [aTitle, setATitle] = useState("");
+  const [aSummary, setASummary] = useState("");
+  const [aCategory, setACategory] = useState("训练营");
+  const [aDate, setADate] = useState(() => new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10));
+  const [aPlace, setAPlace] = useState("长沙 · 线下与线上协同");
+  const [aCapacity, setACapacity] = useState("60");
+  const [aCover, setACover] = useState("/media/ja-competition.jpg");
+  const [aBlocks, setABlocks] = useState<RichBlock[]>([]);
+  const [aFields, setAFields] = useState<RegistrationField[]>(() => defaultRegistrationFields());
+  const [aChallenge, setAChallenge] = useState(() => normalizeChallenge({ enabled: false }));
+  const [publishingAct, setPublishingAct] = useState(false);
+  const [regActivityFilter, setRegActivityFilter] = useState("all");
+
+  // Review Queue state
+  const [reviewFilter, setReviewFilter] = useState<"all" | "org" | "job" | "content" | "activity">("all");
+  const [selectedReviewRecord, setSelectedReviewRecord] = useState<RecordItem | null>(null);
+  const [selectedReviewOrg, setSelectedReviewOrg] = useState<Organization | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
+  const [reviewBusy, setReviewBusy] = useState(false);
+
+  // Tech-Owner Exclusive: Keys state
+  const [keys, setKeys] = useState<KeyRecord[]>([]);
+  const [newKeyLabel, setNewKeyLabel] = useState("");
+  const [newlyIssuedKey, setNewlyIssuedKey] = useState("");
+  const [keyBusy, setKeyBusy] = useState(false);
+
+  // Tech-Owner Exclusive: Security & Blacklist
+  const [auditSearch, setAuditSearch] = useState("");
+  const [userSearch, setUserSearch] = useState("");
+  const [blTitle, setBlTitle] = useState("");
+  const [blSummary, setBlSummary] = useState("");
+
+  const businessMenu = useMemo(
+    () => [
+      { id: "publish-content", label: "1. 发布内容" },
+      { id: "publish-activities", label: "2. 发布活动（训练营/共创营）" },
+      { id: "review", label: "3. 审核企业" },
+      { id: "dashboard", label: "4. 数据看板" },
+      { id: "operations", label: "5. 运营操作与学生画像" },
+    ],
     [],
   );
+
+  const techExclusiveMenu = useMemo(
+    () => [
+      { id: "keys", label: "6. 密钥管理与审核授权" },
+      { id: "system", label: "7. 模块开关与系统运维" },
+      { id: "security", label: "8. 账号风控与安全审计" },
+    ],
+    [],
+  );
+
+  const allTabIds = useMemo(
+    () => [...businessMenu.map((m) => m.id), ...(isTechPortal ? techExclusiveMenu.map((m) => m.id) : [])],
+    [businessMenu, techExclusiveMenu, isTechPortal],
+  );
+
   const navigate = useCallback(
-    (nextTab: string) => {
-      const next = normalizeJATab(nextTab);
+    (nextRaw: string) => {
+      const next = normalizeTab(nextRaw);
       if (next === tab) return;
-      scrollPositions.current.set(tab, window.scrollY);
-      navigationPending.current = true;
-      setDirection(directionFor(tab, next));
+      setDirection(allTabIds.indexOf(next) >= allTabIds.indexOf(tab) ? "forward" : "back");
       runViewTransition(() => {
-        window.history.pushState({ tab: next }, "", jaConsolePath(next));
-        setActiveTab(next);
+        window.history.pushState({ tab: next }, "", pathForTab(next));
+        setTab(next);
       });
     },
-    [directionFor, tab],
+    [allTabIds, normalizeTab, pathForTab, tab],
   );
+
   useEffect(() => {
     const onPopState = () => {
-      const next = jaConsoleLocation(window.location.pathname);
-      if (next === tab) return;
-      scrollPositions.current.set(tab, window.scrollY);
-      navigationPending.current = true;
-      setDirection(directionFor(tab, next));
-      runViewTransition(() => setActiveTab(next));
+      const next = isTechPortal ? jaConsoleLocation(window.location.pathname) : reviewConsoleLocation(window.location.pathname);
+      setTab(next);
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, [directionFor, tab]);
-  useEffect(() => {
-    if (!navigationPending.current) return;
-    navigationPending.current = false;
-    const frame = window.requestAnimationFrame(() => {
-      window.scrollTo({ top: scrollPositions.current.get(tab) || 0, behavior: "instant" });
-      document.querySelector<HTMLElement>("[data-page-heading]")?.focus({ preventScroll: true });
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [tab]);
-  const setNotice = useCallback(
-    (message: string) =>
-      show(message, /失败|错误|请填写|请先|必须/.test(message) ? "error" : "success"),
-    [show],
-  );
-  const load = async () => {
+  }, [isTechPortal]);
+
+  const loadAdminData = useCallback(() => {
     setLoading(true);
-    setLoadError("");
-    try {
-      const response = await scopedFetch("/api/admin");
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "后台数据读取失败");
-      setRecords(data.records || []);
-      setLogs(data.logs || []);
-      setRegistrations(data.registrations || []);
-      setOrganizations(data.organizations || []);
-    } catch (error) {
-      setLoadError(error instanceof Error ? error.message : "后台数据读取失败");
-    } finally {
-      setLoading(false);
-    }
-  };
+    scopedFetch("/api/admin", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!d) return;
+        setRecords(d.records || []);
+        setOrganizations(d.organizations || []);
+        setRegistrations(d.registrations || []);
+        setLogs(d.logs || []);
+        setUsers(d.users || []);
+        setSettings(d.settings || {});
+        setSystemHealth(d.systemHealth || null);
+      })
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, []);
+
+  const loadKeys = useCallback(() => {
+    if (!isTechPortal) return;
+    scopedFetch("/api/admin-auth/keys", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => d?.keys && setKeys(d.keys))
+      .catch(() => {});
+  }, [isTechPortal]);
+
   useEffect(() => {
     let active = true;
-    scopedFetch("/api/admin")
-      .then(async (response) => {
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error || "后台数据读取失败");
-        return data;
+    scopedFetch("/api/admin", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!active || !d) return;
+        setRecords(d.records || []);
+        setOrganizations(d.organizations || []);
+        setRegistrations(d.registrations || []);
+        setLogs(d.logs || []);
+        setUsers(d.users || []);
+        setSettings(d.settings || {});
+        setSystemHealth(d.systemHealth || null);
       })
-      .then((data) => {
-        if (active) {
-          setRecords(data.records || []);
-          setLogs(data.logs || []);
-          setRegistrations(data.registrations || []);
-          setOrganizations(data.organizations || []);
-          setLoadError("");
-          setLoading(false);
-        }
-      })
-      .catch((error) => {
-        if (active) {
-          setLoadError(error instanceof Error ? error.message : "后台数据读取失败");
-          setLoading(false);
-        }
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoading(false);
       });
-    return () => {
-      active = false;
-    };
-  }, []);
-  const pending = useMemo(
+    if (isTechPortal) {
+      scopedFetch("/api/admin-auth/keys", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (active && d?.keys) setKeys(d.keys);
+        })
+        .catch(() => {});
+    }
+    return () => { active = false; };
+  }, [isTechPortal]);
+
+  const uploadMedia = async (file: File, purpose = "media") => {
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("purpose", purpose);
+    const res = await scopedFetch("/api/files", { method: "POST", body: fd });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      flash(data.error || "文件上传失败");
+      return null;
+    }
+    flash("媒体文件已上传");
+    return data as { url: string | null; key: string; name: string; type: string; size?: number };
+  };
+
+  // Pending Review Counts
+  const pendingOrgs = useMemo(() => organizations.filter((o) => o.verificationStatus === "pending"), [organizations]);
+  const pendingEnterpriseRecords = useMemo(
     () =>
-      records
-        .filter(
-          (r) =>
-            reviewable.includes(r.kind) &&
-            !String(r.ownerId || "").startsWith("ja:") &&
-            (!r.payload.reviewStatus || r.payload.reviewStatus === "pending"),
-        )
-        .sort(
-          (a, b) =>
-            orderOf(a) - orderOf(b) ||
-            String(b.updatedAt).localeCompare(String(a.updatedAt)),
-        ),
+      records.filter(
+        (r) =>
+          ["job", "content", "activity"].includes(r.kind) &&
+          !String(r.ownerId || "").startsWith("ja:") &&
+          r.payload.reviewStatus === "pending",
+      ),
     [records],
   );
-  const publicRecords = useMemo(
-    () =>
-      records
-        .filter(
-          (r) =>
-            ["job", "activity", "content"].includes(r.kind),
-        )
-        .sort(
-          (a, b) =>
-            a.kind.localeCompare(b.kind) || orderOf(a) - orderOf(b) ||
-            String(b.updatedAt).localeCompare(String(a.updatedAt)),
-        ),
-    [records],
-  );
-  const reviewQueues = useMemo(
-    () => [
-      {
-        key: "enterprise-activity",
-        title: "企业发布的活动",
-        desc: "企业提交的成长活动，由星光计划审核报名字段、封面、排序和公开范围。",
-        items: pending.filter(
-          (r) =>
-            r.kind === "activity" && !String(r.ownerId || "").startsWith("ja:"),
-        ),
-      },
-      {
-        key: "enterprise-content",
-        title: "企业发布的内容",
-        desc: "企业提交的文章、视频与企业曝光内容，由星光计划审核后公开。",
-        items: pending.filter(
-          (r) =>
-            r.kind === "content" && !String(r.ownerId || "").startsWith("ja:"),
-        ),
-      },
-    ],
-    [pending],
-  );
-  const blacklist = records.filter((r) => r.kind === "blacklist");
-  const selected = records.find((r) => r.id === selectedId);
-  const decide = async (
-    decision: "approved" | "rejected",
-    settings?: { sortOrder: number; category: string; featured: boolean },
-  ) => {
-    if (!selected) return;
-    if (decision === "rejected" && !reason.trim()) {
-      setNotice("退回时请填写具体修改意见");
-      return;
-    }
-    const response = await scopedFetch("/api/admin", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        id: selected.id,
-        version: selected.version,
-        decision,
-        reason: reason.trim(),
-        ...settings,
-      }),
-    });
-    const data = await response.json();
-    if (!response.ok) {
-      setNotice(data.error || "审核失败");
-      return;
-    }
-    setNotice(
-      decision === "approved"
-        ? "审核通过：该内容已按排序规则进入公开目录"
-        : "已退回：企业端会显示修改意见",
-    );
-    setSelectedId("");
-    setReason("");
-    await load();
-  };
-  const decideMany = async (
-    ids: string[],
-    decision: "approved" | "rejected",
-    batchReason: string,
-  ) => {
-    if (!ids.length) return { ok: false, message: "请先选择待审核内容" };
-    if (decision === "rejected" && !batchReason.trim())
-      return { ok: false, message: "批量退回时必须填写统一修改意见" };
-    const response = await scopedFetch("/api/admin", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        ids,
-        decision,
-        reason: batchReason.trim(),
-      }),
-    });
-    const data = await response.json();
-    if (!response.ok)
-      return { ok: false, message: data.error || "批量审核失败" };
-    setNotice(
-      decision === "approved"
-        ? `已批量通过 ${data.count || ids.length} 条内容`
-        : `已批量退回 ${data.count || ids.length} 条内容`,
-    );
-    await load();
-    return { ok: true, message: "" };
-  };
-  const configure = async (settings: {
-    sortOrder: number;
-    category: string;
-    featured: boolean;
-  }) => {
-    if (!selected) return;
-    const response = await scopedFetch("/api/admin", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ id: selected.id, version: selected.version, action: "configure", ...settings }),
-    });
-    const data = await response.json();
-    if (!response.ok) {
-      setNotice(data.error || "展示设置保存失败");
-      return;
-    }
-    setNotice("展示分类、排序和推荐位已更新");
-    setSelectedId("");
-    await load();
-  };
-  const removePublication = async (removalReason: string) => {
-    if (!selected) return;
-    const response = await scopedFetch("/api/admin", { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: selected.id, version: selected.version, reason: removalReason }) });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || "删除失败，请稍后重试");
-    setSelectedId("");
-    setReason("");
-    setNotice("内容已删除，公开页面已移除，并已通知发布方");
-    await load();
-  };
-  const title =
-    tab === "pulse"
-      ? "平台活力看板"
-      : tab === "review"
-        ? "分区审核"
-        : tab === "registrations"
-          ? "星光计划活动报名"
-        : tab === "organizations"
-          ? "企业主体认证"
-        : tab === "publish"
-          ? "星光计划内容发布"
-          : tab === "records"
-            ? "平台内容管理"
-            : tab === "feedback"
-              ? "互动管理"
-            : tab === "integrity"
-              ? "诚信管理"
-              : tab === "keys"
-                ? "密钥管理"
-              : "审计日志";
-  const description =
-    tab === "pulse"
-      ? "用真实发布、报名和审核数据说明 Star Plan 的平台活性。"
-      : tab === "review"
-        ? "审核企业发布的活动和内容；星光计划后台自发内容直接发布。"
-        : tab === "registrations"
-          ? "只处理星光计划发起活动的学生报名；企业活动报名仍由对应企业处理。"
-        : tab === "organizations"
-          ? "核验企业主体名称和统一社会信用代码，通过后企业才能正式发布。"
-        : tab === "publish"
-          ? "创建并直接发布活动、文章或视频，发布后即可在公开目录展示。"
-          : tab === "records"
-            ? "管理企业和平台发布内容，可设置排名或删除；同栏目排名从1开始，重复名次自动顺延。"
-            : tab === "feedback"
-              ? "集中回应学生对成长内容的提问，并处理不适合公开的评论。"
-            : tab === "integrity"
-              ? "记录虚假信息、失约或其他诚信风险，后续可接入账号限制。"
-              : tab === "keys"
-                ? "创建、停用与撤销星光计划管理密钥；新密钥仅在创建时显示一次。"
-              : "记录后台的重要操作，便于追踪审核与发布过程。";
-  const navigationItems: Array<{
-    id: JATab;
-    label: string;
-    glyph: string;
-    count?: number;
-  }> = [
-    { id: "pulse", label: "数据看板", glyph: "◈" },
-    { id: "review", label: "分区审核", glyph: "✓", count: pending.length },
-    {
-      id: "registrations",
-      label: "星光计划活动报名",
-      glyph: "▤",
-      count: registrations.filter((item) => item.status === "pending").length,
-    },
-    {
-      id: "organizations",
-      label: "企业认证",
-      glyph: "◎",
-      count: organizations.filter(
-        (item) => item.verificationStatus === "pending",
-      ).length,
-    },
-    { id: "publish", label: "内容发布", glyph: "＋" },
-    { id: "records", label: "平台内容", glyph: "▱" },
-    { id: "feedback", label: "互动管理", glyph: "♡" },
-    { id: "integrity", label: "诚信管理", glyph: "!" },
-    { id: "audit", label: "审计日志", glyph: "◷" },
-    { id: "keys", label: "密钥管理", glyph: "⌁" },
-  ];
-  return (
-    <main className="ja-console platform v2 ja-platform">
-      <aside className="side">
-        <a href="/" className="side-brand official-side-brand">
-          <BrandLogo />
-        </a>
-        <WorkspaceMenu>
-          <nav>
-            {navigationItems.map((item) => (
-              <button
-                key={item.id}
-                className={tab === item.id ? "active" : ""}
-                aria-current={tab === item.id ? "page" : undefined}
-                onClick={() => navigate(item.id)}
-              >
-                <span>{item.glyph}</span>
-                {item.label}
-                {typeof item.count === "number" && item.count > 0 ? (
-                  <i>{item.count}</i>
-                ) : null}
-              </button>
-            ))}
-          </nav>
-          <div className="side-help"><a href="/operations?access=owner">学校与业务授权 →</a><p>业务审核独立授权，系统安全仅由你管理。</p></div>
-          <button className="back" onClick={async () => { await scopedFetch("/api/admin-auth/logout", { method: "POST" }); location.assign("/"); }}>退出后台</button>
-        </WorkspaceMenu>
-      </aside>
-      <div className="work">
-        <header className="topbar">
-          <div className="workspace-context">
-            <small>星光计划运营</small>
-            <b>湖南运营后台</b>
-            <span>内容审核、排序与成长数据</span>
-          </div>
-          <div className="top-actions">
-            <span className="operator-name">{operator}</span>
-            <div className="avatar">星</div>
-          </div>
-        </header>
-        <section className="workspace ja-workspace">
-          <PageTransition
-            identity={`ja-${tab}`}
-            direction={direction}
-            className="ja-workspace-view"
-          >
-            <div className="page-title" data-page-heading tabIndex={-1}>
-              <div>
-                <small>星光计划运营</small>
-                <h1>{title}</h1>
-                <p>{description}</p>
-              </div>
-            </div>
-            <div className="ja-view">
-              {tab === "pulse" && (
-                <AdminPulse records={records} registrations={registrations} logs={logs} />
-              )}{" "}
-              {tab === "review" && (
-                <ReviewOperationsDesk
-                  queues={reviewQueues}
-                  loading={loading}
-                  error={loadError}
-                  refresh={load}
-                  onOpen={(id) => {
-                    setSelectedId(id);
-                    setReason("");
-                  }}
-                  onDecideMany={decideMany}
-                />
-              )}{" "}
-              {tab === "registrations" && (
-                <><ChallengeReviewDesk scope="ja" />
-                <JARegistrationDesk
-                  items={registrations}
-                  onReload={load}
-                  onNotice={setNotice}
-                />
-                </>
-              )}{" "}
-              {tab === "organizations" && <OrganizationVerification items={organizations} onUpdated={load} onNotice={setNotice} />}
-              {tab === "publish" && (
-                <AdminPublisher
-                  onPublished={async (message) => {
-                    setNotice(message);
-                    await load();
-                  }}
-                />
-              )}
-              {tab === "records" && (
-                <PublicationManagement items={publicRecords} onOpen={setSelectedId} />
-              )}
-              {tab === "feedback" && (
-                <JAFeedbackDesk onNotice={setNotice} />
-              )}
-              {tab === "integrity" && (
-                <IntegrityDesk
-                  items={blacklist}
-                  onSaved={async (message) => {
-                    setNotice(message);
-                    await load();
-                  }}
-                />
-              )}
-              {tab === "audit" && (
-                <AuditLogDesk logs={logs} />
-              )}
-              {tab === "keys" && <SecurityKeys onNotice={setNotice} />}
-            </div>
-          </PageTransition>
-        </section>
-      </div>
-      {selected && (
-        <ReviewDrawer
-          key={selected.id}
-          selected={selected}
-          reason={reason}
-          setReason={setReason}
-          decide={decide}
-          configure={configure}
-          remove={removePublication}
-          close={() => {
-            setSelectedId("");
-            setReason("");
-          }}
-        />
-      )}
-    </main>
-  );
-}
+  const totalPendingCount = pendingOrgs.length + pendingEnterpriseRecords.length;
 
-function SecurityKeys({ onNotice }: { onNotice: (message: string) => void }) {
-  const [items, setItems] = useState<{ id: string; label: string; status: string; last_used_at: string | null }[]>([]);
-  useEffect(() => { let active = true; scopedFetch("/api/admin-auth/keys").then(async r => { const data = await r.json(); if (active && r.ok) setItems(data.keys || []); }).catch(() => onNotice("密钥状态读取失败")); return () => { active = false; }; }, [onNotice]);
-  return <section className="admin-key-console"><div className="admin-key-create"><div><small>PLATFORM OWNER</small><h2>唯一技术管理员</h2><p>平台只保留你的管理密钥。项目负责人、内容审核员与星光伙伴使用独立账号和业务授权。</p><a className="primary-btn" href="/operations?access=owner">管理学校与业务授权 →</a></div></div><div className="admin-key-list">{items.map(item => <article key={item.id}><div><h3>{item.label}</h3><p>{item.status === "active" ? "当前唯一有效密钥" : "历史密钥 · 已失效"}</p><small>最近使用：{item.last_used_at ? new Date(item.last_used_at).toLocaleString("zh-CN") : "从未"}</small></div></article>)}</div></section>;
-}
-
-function OrganizationVerification({ items, onUpdated, onNotice }: { items: Organization[]; onUpdated: () => Promise<void>; onNotice: (message: string) => void }) {
-  const [selected, setSelected] = useState<Organization | null>(null), [reason, setReason] = useState(""), [saving, setSaving] = useState(false), [filter, setFilter] = useState("pending");
-  const shown = items.filter((item) => filter === "all" || item.verificationStatus === filter);
-  const decide = async (decision: "approved" | "rejected") => {
-    if (!selected || saving) return;
-    if (decision === "rejected" && reason.trim().length < 4) return onNotice("退回企业认证时请填写具体原因");
-    setSaving(true);
-    const response = await scopedFetch("/api/admin", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "verify-organization", organizationId: selected.id, decision, reason: reason.trim() }) });
-    const data = await response.json(); setSaving(false);
-    if (!response.ok) return onNotice(data.error || "企业认证处理失败");
-    onNotice(decision === "approved" ? "企业主体认证已通过" : "企业认证已退回补充材料"); setSelected(null); setReason(""); await onUpdated();
-  };
-  return <>
-    <section className="organization-summary"><div><small>ORGANIZATION VERIFICATION</small><h2>企业主体认证</h2><p>认证通过后，企业才可以提交公开岗位、活动和成长内容。</p></div><div><span><b>{items.filter((item) => item.verificationStatus === "pending").length}</b>待核验</span><span><b>{items.filter((item) => item.verificationStatus === "verified").length}</b>已认证</span></div></section>
-    <div className="category-nav">{[["pending","待核验"],["verified","已认证"],["rejected","已退回"],["all","全部"]].map(([value,label]) => <button key={value} className={filter === value ? "active" : ""} onClick={() => setFilter(value)}>{label}</button>)}</div>
-    <div className="organization-list">{shown.map((item) => <button key={item.id} onClick={() => { setSelected(item); setReason(""); }}><span className={`org-state ${item.verificationStatus}`}>{item.verificationStatus === "verified" ? "已认证" : item.verificationStatus === "rejected" ? "已退回" : "待核验"}</span><div><h3>{item.name}</h3><p>统一社会信用代码：{item.creditCode || "未填写"}</p><small>更新于 {new Date(item.updatedAt).toLocaleString("zh-CN")}</small></div><b>查看资料 →</b></button>)}</div>
-    {!shown.length && <div className="admin-empty">当前分类暂无企业认证申请。</div>}
-    {selected && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setSelected(null)}><section className="dialog organization-dialog" role="dialog" aria-modal="true" aria-label={`${selected.name}企业认证`}><button className="dialog-close" aria-label="关闭企业认证" onClick={() => setSelected(null)}>×</button><small>ENTERPRISE DUE DILIGENCE</small><h1>{selected.name}</h1><div className="org-code"><span>统一社会信用代码</span><b>{selected.creditCode || "企业尚未填写"}</b></div><ul><li>核对企业主体名称与营业执照是否一致</li><li>核对联络人是否属于企业或获得正式授权</li><li>通过后，该企业发布的岗位可直接公开，活动与内容仍进入星光计划审核</li></ul><label>认证意见<textarea rows={4} value={reason} onChange={(event) => setReason(event.target.value)} placeholder="退回时必须说明需补充的材料" /></label><div className="drawer-actions"><button disabled={saving} onClick={() => decide("rejected")}>退回补充</button><button className="approve" disabled={saving || !selected.creditCode} onClick={() => decide("approved")}>确认通过</button></div></section></div>}
-  </>;
-}
-
-type ReviewQueue = {
-  key: string;
-  title: string;
-  desc: string;
-  items: RecordItem[];
-};
-
-function ReviewOperationsDesk({
-  queues,
-  loading,
-  error,
-  refresh,
-  onOpen,
-  onDecideMany,
-}: {
-  queues: ReviewQueue[];
-  loading: boolean;
-  error: string;
-  refresh: () => Promise<void>;
-  onOpen: (id: string) => void;
-  onDecideMany: (
-    ids: string[],
-    decision: "approved" | "rejected",
-    reason: string,
-  ) => Promise<{ ok: boolean; message: string }>;
-}) {
-  const [query, setQuery] = useState(""),
-    [lane, setLane] = useState("all"),
-    [risk, setRisk] = useState("all"),
-    [selected, setSelected] = useState<string[]>([]),
-    [batchReason, setBatchReason] = useState(""),
-    [batchError, setBatchError] = useState(""),
-    [saving, setSaving] = useState(false);
-  const allItems = useMemo(() => queues.flatMap((queue) => queue.items), [queues]);
-  const visibleQueues = useMemo(
-    () =>
-      queues
-        .filter((queue) => lane === "all" || queue.key === lane)
-        .map((queue) => ({
-          ...queue,
-          items: queue.items.filter((item) => {
-            const haystack = `${item.payload.title || ""} ${publisherOf(item)} ${item.payload.summary || ""}`.toLowerCase();
-            const queryMatches = !query.trim() || haystack.includes(query.trim().toLowerCase());
-            const riskMatches = risk === "all" || reviewRiskOf(item).level === risk;
-            return queryMatches && riskMatches;
-          }),
-        })),
-    [queues, lane, query, risk],
-  );
-  const visibleIds = visibleQueues.flatMap((queue) => queue.items.map((item) => item.id));
-  const selectedVisible = selected.filter((id) => visibleIds.includes(id));
-  const totalVisible = visibleIds.length;
-  const highRisk = allItems.filter((item) => reviewRiskOf(item).level === "high").length;
-  const toggle = (id: string) =>
-    setSelected((value) =>
-      value.includes(id) ? value.filter((item) => item !== id) : [...value, id],
-    );
-  const submitBatch = async (decision: "approved" | "rejected") => {
-    setSaving(true);
-    setBatchError("");
-    const result = await onDecideMany(selectedVisible, decision, batchReason);
-    setSaving(false);
-    if (!result.ok) {
-      setBatchError(result.message);
-      return;
-    }
-    setSelected([]);
-    setBatchReason("");
-  };
-  return (
-    <>
-      <section className="review-operations-head">
-        <div>
-          <small>CONTENT GOVERNANCE</small>
-          <h2>企业活动与内容，分区审核</h2>
-          <p>先核验事实与报名规则，再处理展示分类、推荐位和排序。</p>
-        </div>
-        <div className="review-operations-stats">
-          <span><b>{allItems.length}</b>待处理</span>
-          <span><b>{highRisk}</b>高风险</span>
-          <button onClick={refresh} disabled={loading}>{loading ? "刷新中…" : "刷新队列"}</button>
-        </div>
-      </section>
-      <section className="review-filterbar" aria-label="审核筛选">
-        <label className="review-search">
-          <span>搜索</span>
-          <input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="标题、发布方或简介"
-          />
-        </label>
-        <label>
-          <span>审核分区</span>
-          <select value={lane} onChange={(event) => setLane(event.target.value)}>
-            <option value="all">全部分区</option>
-            {queues.map((queue) => <option key={queue.key} value={queue.key}>{queue.title}</option>)}
-          </select>
-        </label>
-        <label>
-          <span>风险等级</span>
-          <select value={risk} onChange={(event) => setRisk(event.target.value)}>
-            <option value="all">全部风险</option>
-            <option value="high">高风险</option>
-            <option value="medium">需核验</option>
-            <option value="low">信息较完整</option>
-          </select>
-        </label>
-        <span className="review-filter-result">当前 {totalVisible} 条</span>
-      </section>
-      {selectedVisible.length > 0 && (
-        <section className="review-batchbar">
-          <div>
-            <b>已选择 {selectedVisible.length} 条</b>
-            <span>批量操作仅处理当前筛选范围内的内容</span>
-          </div>
-          <input
-            value={batchReason}
-            onChange={(event) => setBatchReason(event.target.value)}
-            placeholder="统一审核意见；批量退回时必填"
-          />
-          <button disabled={saving} onClick={() => submitBatch("rejected")}>批量退回</button>
-          <button className="approve" disabled={saving} onClick={() => submitBatch("approved")}>批量通过</button>
-          <button className="clear" onClick={() => setSelected([])}>取消选择</button>
-          {batchError && <p role="alert">{batchError}</p>}
-        </section>
-      )}
-      {error ? (
-        <section className="admin-empty admin-error-state">
-          <b>审核数据加载失败</b><p>{error}</p><button onClick={refresh}>重新加载</button>
-        </section>
-      ) : loading ? (
-        <div className="admin-empty">正在读取审核队列…</div>
-      ) : allItems.length === 0 ? (
-        <div className="admin-empty">当前企业审核队列已处理完成。</div>
-      ) : totalVisible === 0 ? (
-        <div className="admin-empty">没有符合当前筛选条件的待审核内容。</div>
-      ) : (
-        <div className="admin-review-lanes">
-          {visibleQueues.map((queue) => (
-            <section className="admin-review-lane" key={queue.key}>
-              <div className="lane-head">
-                <div><small>{queue.key.toUpperCase()}</small><h2>{queue.title}</h2><p>{queue.desc}</p></div>
-                <b>{queue.items.length}</b>
-              </div>
-              {queue.items.length ? queue.items.map((item) => (
-                <div className={`review-select-card ${selected.includes(item.id) ? "selected" : ""}`} key={item.id}>
-                  <label className="review-select-control">
-                    <input type="checkbox" checked={selected.includes(item.id)} onChange={() => toggle(item.id)} />
-                    <span>选择</span>
-                  </label>
-                  <RecordCard item={item} onOpen={() => onOpen(item.id)} />
-                </div>
-              )) : <p className="lane-empty">此分区暂无匹配内容</p>}
-            </section>
-          ))}
-        </div>
-      )}
-    </>
-  );
-}
-
-function RecordCard({
-  item,
-  onOpen,
-}: {
-  item: RecordItem;
-  onOpen: () => void;
-}) {
-  const risk = reviewRiskOf(item);
-  return (
-    <article>
-      <span className={`review-risk ${risk.level}`}>
-        {risk.level === "high" ? "高风险" : risk.level === "medium" ? "需核验" : "较完整"}
-      </span>
-      <div>
-        <small>
-          {publisherOf(item)} · {kindName(item.kind)}{" "}
-          · {orderOf(item) === Number.MAX_SAFE_INTEGER ? "公开后自动分配排名" : `排名 ${orderOf(item)}`}
-          {item.payload.featured ? " · 首页推荐" : ""}
-        </small>
-        <h2>{String(item.payload.title || "未命名内容")}</h2>
-        <p>
-          {stateName(item.payload.reviewStatus)} ·{" "}
-          {String(item.payload.summary || "无简介")}
-        </p>
-        <em>
-          完整度 {risk.score}% · 更新于 {new Date(String(item.updatedAt)).toLocaleString("zh-CN")}
-        </em>
-        {risk.issues.length > 0 && (
-          <div className="review-issue-list">
-            {risk.issues.slice(0, 3).map((issue) => <span key={issue}>{issue}</span>)}
-          </div>
-        )}
-      </div>
-      <button className="inspect" onClick={onOpen}>
-        查看 / 管理
-      </button>
-    </article>
-  );
-}
-
-function JARegistrationDesk({
-  items,
-  onReload,
-  onNotice,
-}: {
-  items: Registration[];
-  onReload: () => Promise<void>;
-  onNotice: (message: string) => void;
-}) {
-  const [query, setQuery] = useState("");
-  const [status, setStatus] = useState("all");
-  const [activity, setActivity] = useState("all");
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [selected, setSelected] = useState<Registration | null>(null);
-  const [note, setNote] = useState("");
-  const [saving, setSaving] = useState(false);
-  const activities = [...new Set(items.map((item) => item.activityTitle))];
-  const filtered = items.filter((item) => {
-    const state = item.status === "registered" ? "pending" : item.status;
-    const text = `${item.activityTitle} ${Object.values(item.answers).join(" ")}`.toLowerCase();
-    return (
-      (status === "all" || state === status) &&
-      (activity === "all" || item.activityTitle === activity) &&
-      (!query.trim() || text.includes(query.trim().toLowerCase()))
-    );
-  });
-  const pendingIds = filtered
-    .filter((item) => ["pending", "registered"].includes(item.status))
-    .map((item) => item.id);
-  const allChecked =
-    pendingIds.length > 0 && pendingIds.every((id) => selectedIds.includes(id));
-  const summary = {
-    pending: items.filter((item) => ["pending", "registered"].includes(item.status)).length,
-    approved: items.filter((item) => item.status === "approved").length,
-    rejected: items.filter((item) => item.status === "rejected").length,
-  };
-  const decide = async (
-    ids: string[],
-    decision: "approved" | "rejected",
-    decisionNote: string,
-  ) => {
-    if (!ids.length) return;
-    if (decision === "rejected" && !decisionNote.trim()) {
-      onNotice("退回时请填写具体原因");
-      return;
-    }
-    setSaving(true);
+  // Official Content Submit
+  const handlePublishOfficialContent = async () => {
+    if (!cTitle.trim() || cSummary.trim().length < 8) return flash("请填写内容标题与不少于 8 字的导读摘要");
+    setPublishingContent(true);
     try {
-      const response = await scopedFetch("/api/registrations", {
-        method: "PATCH",
+      const res = await scopedFetch("/api/admin", {
+        method: "PUT",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          scope: "ja",
-          registrationIds: ids,
-          decision,
-          note: decisionNote.trim(),
+          id: editingContentId || undefined,
+          kind: "content",
+          payload: {
+            title: cTitle.trim(),
+            summary: cSummary.trim(),
+            category: cCategory,
+            mediaType: cMediaType,
+            cover: cCover,
+            coverType: "image",
+            duration: estimateReadingTime(cBlocks),
+            publisher: "星光计划",
+            bodyBlocks: cBlocks,
+          },
         }),
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "报名审核失败");
-      onNotice(
-        decision === "approved"
-          ? `已通过 ${ids.length} 份星光计划活动报名`
-          : `已退回 ${ids.length} 份星光计划活动报名`,
-      );
-      setSelected(null);
-      setSelectedIds([]);
-      setNote("");
-      await onReload();
-    } catch (error) {
-      onNotice(error instanceof Error ? error.message : "报名审核失败");
+      const data = await res.json();
+      if (!res.ok) return flash(data.error || "发布失败");
+      setEditingContentId("");
+      setCTitle("");
+      setCSummary("");
+      setCBlocks([]);
+      loadAdminData();
+      flash(editingContentId ? "官方成长内容已更新并同步至官网与学生端！" : "官方成长内容已直接发布上架！");
     } finally {
-      setSaving(false);
+      setPublishingContent(false);
     }
   };
-  const exportCsv = () => {
-    if (!filtered.length) {
-      onNotice("当前没有可导出的报名数据");
-      return;
-    }
-    const escape = (value: unknown) =>
-      `"${String(value ?? "").replaceAll('"', '""')}"`;
-    const rows = [
-      ["活动", "姓名", "学校/专业", "联系电话", "邮箱", "状态", "审核意见", "提交时间", "完整报名信息"],
-      ...filtered.map((item) => [
-        item.activityTitle,
-        item.answers.name || "",
-        item.answers.school || "",
-        item.answers.phone || "",
-        item.answers.email || "",
-        item.status === "approved" ? "已通过" : item.status === "rejected" ? "已退回" : "待确认",
-        item.reviewNote || "",
-        new Date(item.createdAt).toLocaleString("zh-CN"),
-        Object.entries(item.answers).map(([key, value]) => `${answerLabel(key, item.formFields)}：${answerText(value, item.formFields?.find(f => f.id === key))}`).join("；"),
-      ]),
-    ];
-    const url = URL.createObjectURL(
-      new Blob(["\ufeff", rows.map((row) => row.map(escape).join(",")).join("\n")], {
-        type: "text/csv;charset=utf-8",
-      }),
-    );
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `星光计划_活动报名_${new Date().toISOString().slice(0, 10)}.csv`;
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    onNotice(`已导出筛选结果，共 ${filtered.length} 条`);
-  };
-  const open = (item: Registration) => {
-    setSelected(item);
-    setNote(item.reviewNote || "");
-  };
-  return (
-    <>
-      <section className="ja-registration-hero">
-        <div>
-          <small>STARLIGHT ACTIVITY REGISTRATION</small>
-          <h2>报名处理与成长认证</h2>
-          <p>报名审核确认参与资格；组队竞赛须完成成果评审后才生成认证。企业活动由对应企业处理。</p>
-        </div>
-        <button className="primary-btn" onClick={exportCsv}>导出筛选结果</button>
-      </section>
-      <section className="registration-summary visual-summary">
-        <span><small>全部报名</small><b>{items.length}</b></span>
-        <span><small>待确认</small><b>{summary.pending}</b></span>
-        <span><small>已通过</small><b>{summary.approved}</b></span>
-        <span><small>已退回</small><b>{summary.rejected}</b></span>
-      </section>
-      <section className="registration-filterbar" aria-label="星光计划活动报名筛选">
-        <label className="registration-search">
-          <span>搜索学生</span>
-          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="姓名、学校、电话或邮箱" />
-        </label>
-        <label>
-          <span>活动</span>
-          <select value={activity} onChange={(event) => setActivity(event.target.value)}>
-            <option value="all">全部星光计划活动</option>
-            {activities.map((name) => <option value={name} key={name}>{name}</option>)}
-          </select>
-        </label>
-        <label>
-          <span>状态</span>
-          <select value={status} onChange={(event) => setStatus(event.target.value)}>
-            <option value="all">全部状态</option>
-            <option value="pending">待确认</option>
-            <option value="approved">已通过</option>
-            <option value="rejected">已退回</option>
-          </select>
-        </label>
-        <b>当前显示 {filtered.length} 条</b>
-      </section>
-      {selectedIds.length > 0 && (
-        <section className="registration-bulkbar">
-          <div><b>已选择 {selectedIds.length} 份待确认报名</b><button onClick={() => setSelectedIds([])}>取消选择</button></div>
-          <label><span>统一审核意见</span><input value={note} onChange={(event) => setNote(event.target.value)} placeholder="通过时选填，退回时必填" /></label>
-          <button className="bulk-reject" disabled={saving} onClick={() => decide(selectedIds, "rejected", note)}>批量退回</button>
-          <button className="bulk-approve" disabled={saving} onClick={() => decide(selectedIds, "approved", note)}>批量通过</button>
-        </section>
-      )}
-      {!items.length ? (
-        <div className="admin-empty">星光计划活动暂时没有学生报名。</div>
-      ) : !filtered.length ? (
-        <div className="admin-empty">没有符合当前筛选条件的报名。</div>
-      ) : (
-        <div className="registration-table enterprise-registration-table ja-registration-table">
-          <div className="registration-row head">
-            <label aria-label="选择全部待确认报名"><input type="checkbox" checked={allChecked} onChange={() => setSelectedIds(allChecked ? [] : pendingIds)} /></label>
-            <b>活动</b><b>学生</b><b>学校 / 联系方式</b><b>提交时间</b><b>状态</b><b>审核</b>
-          </div>
-          {filtered.map((item) => (
-            <div className="registration-row" key={item.id}>
-              <label aria-label={`选择 ${item.answers.name || "该学生"} 的报名`}>
-                {["pending", "registered"].includes(item.status) && <input type="checkbox" checked={selectedIds.includes(item.id)} onChange={() => setSelectedIds((current) => current.includes(item.id) ? current.filter((id) => id !== item.id) : [...current, item.id])} />}
-              </label>
-              <strong>{item.activityTitle}</strong>
-              <span className="registration-student-name"><b>{item.answers.name || "未填写姓名"}</b><small>{item.answers.email || "未填写邮箱"}</small></span>
-              <span className="registration-contact"><b>{item.answers.school || "未填写学校"}</b><small>{item.answers.phone || "未填写电话"}</small></span>
-              <span className="registration-created-at">{new Date(item.createdAt).toLocaleDateString("zh-CN")}</span>
-              <span className={`registration-state ${item.status}`}>{item.status === "approved" ? "已通过" : item.status === "rejected" ? "已退回" : "待确认"}</span>
-              <button onClick={() => open(item)}>{["pending", "registered"].includes(item.status) ? "查看并审核" : "查看结果"}</button>
-            </div>
-          ))}
-        </div>
-      )}
-      <SidePanel
-        open={Boolean(selected)}
-        title={`${selected?.answers.name || "学生"} · 报名详情`}
-        description={selected?.activityTitle}
-        dirty={Boolean(selected && ["pending", "registered"].includes(selected.status) && note !== (selected.reviewNote || ""))}
-        onClose={() => setSelected(null)}
-      >
-        {selected && (
-          <div className="registration-detail registration-detail-panel ja-registration-detail">
-            <header className="registration-detail-header">
-              <span>{String(selected.answers.name || "学").slice(0, 1)}</span>
-              <div><small>STARLIGHT REGISTRATION REVIEW</small><h1>{selected.answers.name || "未填写姓名"}</h1><p>{selected.activityTitle}</p></div>
-              <b className={`registration-state ${selected.status}`}>{selected.status === "approved" ? "已通过" : selected.status === "rejected" ? "已退回" : "待确认"}</b>
-            </header>
-            <section className="registration-answer-grid">
-              {Object.entries(selected.answers).map(([key, value]) => <p key={key}><b>{answerLabel(key, selected.formFields)}</b><span>{answerText(value, selected.formFields?.find(f => f.id === key)) || "未填写"}</span></p>)}
-            </section>
-            {["pending", "registered"].includes(selected.status) ? (
-              <section className="registration-decision-panel">
-                <label className="registration-review-note"><span>审核意见</span><textarea rows={4} value={note} onChange={(event) => setNote(event.target.value)} placeholder="通过时选填；退回时必须说明需要修改的内容" /></label>
-                <div className="registration-review-actions">
-                  <button disabled={saving} onClick={() => decide([selected.id], "rejected", note)}>退回修改</button>
-                  <button className="approve" disabled={saving} onClick={() => decide([selected.id], "approved", note)}>通过并生成星光计划认证</button>
-                </div>
-              </section>
-            ) : (
-              <p className={`registration-result ${selected.status}`}><b>{selected.status === "approved" ? "报名已通过" : "报名已退回"}</b><span>{selected.reviewNote || "暂无审核意见"}</span></p>
-            )}
-          </div>
-        )}
-      </SidePanel>
-    </>
-  );
-}
 
-function AdminPulse({
-  records,
-  registrations,
-  logs,
-}: {
-  records: RecordItem[];
-  registrations: Registration[];
-  logs: Log[];
-}) {
-  const jobs = records.filter(
-      (r) => r.kind === "job" && r.payload.reviewStatus === "approved",
-    ).length,
-    acts = records.filter(
-      (r) => r.kind === "activity" && r.payload.reviewStatus === "approved",
-    ).length,
-    cont = records.filter(
-      (r) => r.kind === "content" && r.payload.reviewStatus === "approved",
-    ).length,
-    approved = registrations.filter((r) => r.status === "approved").length,
-    pending = records.filter(
-      (r) => reviewable.includes(r.kind) && (!r.payload.reviewStatus || r.payload.reviewStatus === "pending"),
-    ).length,
-    today = new Date().toISOString().slice(0, 10),
-    processedToday = logs.filter(
-      (log) => log.createdAt.slice(0, 10) === today && /approved|rejected|review/.test(log.action),
-    ).length;
-  return (
-    <>
-      <div className="metrics admin-pulse-metrics">
-        <Metric
-          label="待审核内容"
-          value={String(pending)}
-          note="企业活动与内容审核合计"
-        />
-        <Metric
-          label="今日处理"
-          value={String(processedToday)}
-          note="通过、退回与复核操作"
-        />
-        <Metric
-          label="报名转化"
-          value={`${registrations.length ? Math.round((approved / registrations.length) * 100) : 0}%`}
-          note="企业确认通过比例"
-        />
-        <Metric
-          label="成长内容"
-          value={String(cont)}
-          note="技能、分享与企业曝光"
-        />
-      </div>
-      <section className="platform-map">
-        <div>
-          <small>LIVE VALUE MAP</small>
-          <h2>平台从机会供给，到成长沉淀</h2>
-          <p>所有数字均来自当前发布、报名和审核记录，用于判断供给、参与和转化是否顺畅。</p>
-        </div>
-        <ol>
-          <li>
-            <b>{jobs + acts}</b>
-            <span>企业供给</span>
-          </li>
-          <li>
-            <b>{registrations.length}</b>
-            <span>学生参与</span>
-          </li>
-          <li>
-            <b>{approved}</b>
-            <span>确认通过</span>
-          </li>
-          <li>
-            <b>{cont}</b>
-            <span>公开内容</span>
-          </li>
-        </ol>
-      </section>
-      <section className="review-duty-strip">
-        {[
-          ["星光计划发布的活动和内容", "后台直接发布，无需重复审核"],
-          ["企业发布的活动", "星光计划审核报名字段和活动信息"],
-          ["企业发布的内容", "星光计划审核文章、视频和企业曝光"],
-        ].map(([name, text]) => (
-          <article key={name}>
-            <b>{name}</b>
-            <span>{text}</span>
-          </article>
-        ))}
-      </section>
-    </>
-  );
-}
-function AuditLogDesk({ logs }: { logs: Log[] }) {
-  const [query, setQuery] = useState(""),
-    [action, setAction] = useState("all");
-  const actionName = (value: string) => {
-    const labels: Record<string, string> = {
-      approved: "审核通过",
-      rejected: "审核退回",
-      "batch-approved": "批量通过",
-      "batch-rejected": "批量退回",
-      "configure-publication": "调整展示设置",
-      "submit-ja-activity-review": "提交星光计划活动审核",
-      "direct-publish": "星光计划直接发布",
-      "comment-reply": "回复评论",
-      "comment-delete": "删除评论",
-    };
-    return labels[value] || value.replaceAll("-", " ");
-  };
-  const actionGroup = (value: string) =>
-    value.includes("approved") || value === "approved"
-      ? "approved"
-      : value.includes("rejected") || value === "rejected"
-        ? "rejected"
-        : value.includes("publish") || value.includes("configure")
-          ? "publish"
-          : "other";
-  const shown = logs.filter((log) => {
-    const text = `${actionName(log.action)} ${log.targetType} ${log.targetId} ${log.actorId}`.toLowerCase();
-    return (action === "all" || actionGroup(log.action) === action) && (!query.trim() || text.includes(query.trim().toLowerCase()));
-  });
-  const exportLogs = () => {
-    const rows = [
-      ["时间", "动作", "对象类型", "对象ID", "操作者"],
-      ...shown.map((log) => [
-        new Date(log.createdAt).toLocaleString("zh-CN"),
-        actionName(log.action),
-        log.targetType,
-        log.targetId,
-        log.actorId,
-      ]),
-    ];
-    const csv = rows.map((row) => row.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(",")).join("\n");
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" }));
-    link.download = `星光计划_审计日志_${new Date().toISOString().slice(0, 10)}.csv`;
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-  };
-  return (
-    <>
-      <section className="audit-summary-strip">
-        <div><small>当前记录</small><b>{logs.length}</b></div>
-        <div><small>审核通过</small><b>{logs.filter((log) => actionGroup(log.action) === "approved").length}</b></div>
-        <div><small>审核退回</small><b>{logs.filter((log) => actionGroup(log.action) === "rejected").length}</b></div>
-      </section>
-      <section className="feedback-toolbar audit-toolbar">
-        <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索动作、对象 ID 或操作者" />
-        <select value={action} onChange={(event) => setAction(event.target.value)}>
-          <option value="all">全部动作</option><option value="approved">审核通过</option><option value="rejected">审核退回</option><option value="publish">发布与配置</option><option value="other">其他操作</option>
-        </select>
-        <button onClick={exportLogs} disabled={!shown.length}>导出当前结果</button>
-      </section>
-      <div className="admin-table audit-readable-table">
-        <div><b>时间</b><b>动作</b><b>对象</b><b>操作者</b></div>
-        {shown.map((log) => (
-          <div key={log.id}>
-            <span>{new Date(log.createdAt).toLocaleString("zh-CN")}</span>
-            <span><i className={`audit-action ${actionGroup(log.action)}`}>{actionName(log.action)}</i></span>
-            <span>{log.targetType}<small>{log.targetId}</small></span>
-            <span>{log.actorId}</span>
-          </div>
-        ))}
-      </div>
-      {!shown.length && <div className="admin-empty">没有符合当前筛选条件的审计记录。</div>}
-    </>
-  );
-}
-
-function Metric({
-  label,
-  value,
-  note,
-}: {
-  label: string;
-  value: string;
-  note: string;
-}) {
-  return (
-    <article className="metric aqua">
-      <span>{label}</span>
-      <b>{value}</b>
-      <p>{note}</p>
-    </article>
-  );
-}
-
-function AdminBlockEditor({
-  blocks,
-  setBlocks,
-}: {
-  blocks: RichBlock[];
-  setBlocks: (blocks: RichBlock[]) => void;
-}) {
-  const update = (id: string, patch: Partial<RichBlock>) =>
-    setBlocks(
-      blocks.map((block) => (block.id === id ? { ...block, ...patch } : block)),
-    );
-  const add = (type: RichBlock["type"]) =>
-    setBlocks([
-      ...blocks,
-      {
-        id: crypto.randomUUID(),
-        type,
-        title:
-          type === "heading"
-            ? "新小标题"
-            : type === "agenda"
-              ? "09:00-10:00 环节名称"
-              : "",
-        text:
-          type === "text"
-            ? "输入正文内容。"
-            : type === "quote"
-              ? "输入重点提示。"
-              : "",
-      },
-    ]);
-  const move = (id: string, offset: number) => {
-    const index = blocks.findIndex((block) => block.id === id),
-      next = index + offset;
-    if (index < 0 || next < 0 || next >= blocks.length) return;
-    const copy = [...blocks];
-    const [item] = copy.splice(index, 1);
-    copy.splice(next, 0, item);
-    setBlocks(copy);
-  };
-  return (
-    <section className="content-studio-editor admin-editor">
-      <div className="editor-toolbar">
-        <button onClick={() => add("heading")}>H2 小标题</button>
-        <button onClick={() => add("text")}>正文段落</button>
-        <button onClick={() => add("quote")}>重点提示</button>
-        <button onClick={() => add("gallery")}>图集</button>
-        <button onClick={() => add("agenda")}>议程</button>
-        <button onClick={() => add("card")}>业务卡片</button>
-        <button onClick={() => add("attachment")}>附件</button>
-      </div>
-      <div className="studio-block-list">
-        {blocks.map((block, index) => (
-          <article
-            key={block.id}
-            className={`studio-block block-${block.type}`}
-          >
-            <div className="block-head">
-              <span>{block.type}</span>
-              <nav>
-                <button
-                  onClick={() => move(block.id, -1)}
-                  disabled={index === 0}
-                >
-                  ↑
-                </button>
-                <button
-                  onClick={() => move(block.id, 1)}
-                  disabled={index === blocks.length - 1}
-                >
-                  ↓
-                </button>
-                <button
-                  onClick={() =>
-                    setBlocks(blocks.filter((x) => x.id !== block.id))
-                  }
-                >
-                  删除
-                </button>
-              </nav>
-            </div>
-            {block.type === "text" || block.type === "quote" ? (
-              <textarea
-                aria-label={block.type === "text" ? `正文段落 ${index + 1}` : `引用段落 ${index + 1}`}
-                rows={block.type === "text" ? 4 : 2}
-                value={block.text || ""}
-                onChange={(e) => update(block.id, { text: e.target.value })}
-              />
-            ) : (
-              <input
-                aria-label={`区块 ${index + 1} 的标题`}
-                value={block.title || ""}
-                onChange={(e) => update(block.id, { title: e.target.value })}
-                placeholder="标题、议程或附件名称"
-              />
-            )}
-            {block.type === "gallery" && (
-              <textarea
-                rows={3}
-                aria-label={`区块 ${index + 1} 的图片链接`}
-                value={(block.items || []).join("\n")}
-                onChange={(e) =>
-                  update(block.id, {
-                    items: e.target.value
-                      .split("\n")
-                      .map((x) => x.trim())
-                      .filter(Boolean),
-                  })
-                }
-                placeholder="每行一张图片链接"
-              />
-            )}
-            {(block.type === "image" ||
-              block.type === "video" ||
-              block.type === "attachment") && (
-              <input
-                value={block.url || ""}
-                onChange={(e) => update(block.id, { url: e.target.value })}
-                placeholder="媒体或附件链接"
-              />
-            )}
-          </article>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function AdminPreview({
-  item,
-}: {
-  item: {
-    title: string;
-    summary: string;
-    cover: string;
-    coverType?: string;
-    category?: string;
-    date?: string;
-    place?: string;
-    bodyBlocks: RichBlock[];
-    abilityTags?: string[];
-    registrationFields?: Field[];
-    gallery?: string[];
-  };
-}) {
-  return (
-    <article className="content-renderer admin-content-preview">
-      {item.coverType === "video" ? (
-        <video src={item.cover} controls />
-      ) : (
-        <img src={item.cover} alt={item.title} />
-      )}
-      <small>{item.category || "Star Plan"}</small>
-      <h1>{item.title || "未命名内容"}</h1>
-      <p className="lead">
-        {item.summary || "摘要会展示在学生端列表和详情页。"}
-      </p>
-      {item.date && (
-        <div className="render-meta">
-          <span>{item.date}</span>
-          <span>{item.place}</span>
-        </div>
-      )}
-      {item.abilityTags?.length ? (
-        <div className="ability-chip-row">
-          {item.abilityTags.map((tag) => (
-            <span key={tag}>{tag}</span>
-          ))}
-        </div>
-      ) : null}
-      <div className="render-blocks">
-        {item.bodyBlocks.map((block) => (
-          <section
-            key={block.id}
-            className={`render-block render-${block.type}`}
-          >
-            {block.type === "heading" && <h2>{block.title}</h2>}
-            {block.type === "text" && <p>{block.text}</p>}
-            {block.type === "quote" && <blockquote>{block.text}</blockquote>}
-            {block.type === "agenda" && (
-              <ol className="render-agenda">
-                {String(block.title || "")
-                  .split("｜")
-                  .map((line) => (
-                    <li key={line}>{line}</li>
-                  ))}
-              </ol>
-            )}
-            {block.type === "card" && (
-              <div className="render-card">
-                <b>{block.title}</b>
-                <p>{block.text}</p>
-              </div>
-            )}
-            {block.type === "gallery" && (
-              <div className="render-gallery">
-                {(
-                  block.items || [
-                    "/media/ja-career-fair.jpg",
-                    "/media/ja-competition.jpg",
-                  ]
-                ).map((url) => (
-                  <img key={url} src={url} alt="图集图片" />
-                ))}
-              </div>
-            )}
-            {block.type === "attachment" && (
-              <a className="render-attachment" href={block.url || "#"}>
-                📎 {block.title || "附件"}
-              </a>
-            )}
-          </section>
-        ))}
-      </div>
-      {item.registrationFields?.length ? (
-        <section className="render-extra">
-          <h2>报名字段</h2>
-          {item.registrationFields.map((field) => (
-            <span key={field.id}>
-              {field.label}
-              {field.required ? " *" : ""}
-            </span>
-          ))}
-        </section>
-      ) : null}
-      {item.gallery?.length ? <div className="registration-activity-gallery">{item.gallery.map((url, i) => <img key={`${url}-${i}`} src={url} alt={`活动配图${i + 1}`} />)}</div> : null}
-    </article>
-  );
-}
-
-function AdminPublisher({
-  onPublished,
-}: {
-  onPublished: (message: string) => Promise<void>;
-}) {
-  const [kind, setKind] = useState<"activity" | "content">("activity"),
-    [saving, setSaving] = useState(false),
-    [step, setStep] = useState("基础信息"),
-    [abilities, setAbilities] = useState(["表达沟通", "行业认知"]),
-    [blocks, setBlocks] = useState<RichBlock[]>(adminStarterBlocks.activity),
-    [form, setForm] = useState({
-      title: "",
-      summary: "",
-      place: "湖南 · 长沙",
-      date: "",
-      capacity: "100",
-      category: "企业参访",
-      duration: "10 分钟",
-      mediaType: "article",
-      cover: "/media/ja-career-fair.jpg",
-      coverType: "image",
-      sortOrder: "",
-      featured: false,
-      agenda: "09:00-09:30 签到\n09:30-11:00 主题体验\n11:00-12:00 复盘输出",
-    });
-  const [challenge, setChallenge] = useState(() => normalizeChallenge(null));
-  const [registrationFields, setRegistrationFields] = useState<RegistrationField[]>(defaultRegistrationFields);
-  const [gallery, setGallery] = useState<string[]>([]);
-  const [imagesBusy, setImagesBusy] = useState(false);
-  const [publishError, setPublishError] = useState("");
-  const change = (key: string, value: string | boolean) =>
-    setForm((v) => ({ ...v, [key]: value }));
-  const switchKind = (next: "activity" | "content") => {
-    setKind(next);
-    setStep("基础信息");
-    setBlocks(adminStarterBlocks[next]);
-    setForm((v) => ({
-      ...v,
-      category: next === "activity" ? "企业参访" : "技能成长",
-    }));
-  };
-  const media = async (file?: File) => {
-    if (!file) return;
-    const data = new FormData();
-    data.append("file", file);
-    data.append("purpose", "media");
-    const response = await scopedFetch("/api/files", { method: "POST", headers: { "x-starlight-scope": "admin" }, body: data });
-    const result = await response.json();
-    if (response.ok && result.url)
-      setForm((v) => ({
-        ...v,
-        cover: result.url,
-        coverType: String(result.type).startsWith("video/") ? "video" : "image",
-        mediaType: String(result.type).startsWith("video/")
-          ? "video"
-          : v.mediaType,
-      }));
-  };
-  const publish = async () => {
-    if (!form.title.trim() || !form.summary.trim()) { setPublishError("请填写活动标题与简介"); setStep("基础信息"); return; }
-    const issues = kind === "activity" ? validateChallenge(challenge) : [];
-    if (issues.length) { setPublishError(issues.join("；")); setStep("基础信息"); return; }
-    if (kind === "activity" && !form.cover) { setPublishError("请上传活动封面"); setStep("添加图片"); return; }
-    if (kind === "activity") {
-      const errors = validateRegistrationFields(registrationFields);
-      if (!registrationFields.length || errors.length) { setPublishError(errors.join("；") || "请至少设置一个报名问题"); setStep("报名设置"); return; }
-    }
-    setPublishError("");
-    setSaving(true);
+  // Official Activity (Training Camp / Co-creation Camp) Submit
+  const handlePublishOfficialActivity = async () => {
+    if (!aTitle.trim() || aSummary.trim().length < 8) return flash("请填写训练营/共创营标题与活动摘要");
+    setPublishingAct(true);
     try {
-    const base = {
-      title: form.title,
-      summary: form.summary,
-      category: form.category,
-      cover: form.cover,
-      coverType: form.coverType,
-      bodyBlocks: blocks,
-      abilityTags: abilities,
-      sortOrder: Number(form.sortOrder) || 0,
-      featured: form.featured,
-      plainText: [
-        form.title,
-        form.summary,
-        ...blocks.map((block) => `${block.title || ""} ${block.text || ""}`),
-      ].join("\n"),
-    };
-    const payload =
-      kind === "activity"
-        ? {
-            ...base,
-            challenge,
-            place: form.place.includes("湖南")
-              ? form.place
-              : `湖南 · ${form.place}`,
-            date: form.date || "待定",
-            capacity: Number(form.capacity) || 100,
-            registered: 0,
-            status: "已发布",
-            registrationFields,
-            gallery,
-            agenda: form.agenda
-              .split("\n")
-              .map((x) => x.trim())
-              .filter(Boolean),
+      const res = await scopedFetch("/api/admin", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          id: editingActivityId || undefined,
+          kind: "activity",
+          payload: {
+            title: aTitle.trim(),
+            summary: aSummary.trim(),
+            category: aCategory,
+            date: aDate,
+            place: aPlace.trim() || "长沙",
+            capacity: Number(aCapacity || 60) || 60,
+            cover: aCover,
+            coverType: "image",
             publisher: "星光计划",
-          }
-        : {
-            ...base,
-            duration: form.duration,
-            level: "入门",
-            mediaType: form.mediaType,
-            tags: abilities,
-            publisher: "星光计划",
-          };
-    const response = await scopedFetch("/api/admin", {
-      method: "PUT",
+            bodyBlocks: aBlocks,
+            registrationFields: aFields,
+            challenge: aChallenge,
+          },
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) return flash(data.error || "活动发布失败");
+      setEditingActivityId("");
+      setATitle("");
+      setASummary("");
+      setABlocks([]);
+      loadAdminData();
+      flash(editingActivityId ? "训练营/共创营活动已更新！" : "训练营/共创营活动已正式发布开放报名！");
+    } finally {
+      setPublishingAct(false);
+    }
+  };
+
+  const startEditOfficialRecord = (rec: RecordItem) => {
+    const p = rec.payload;
+    if (rec.kind === "content") {
+      setEditingContentId(rec.id);
+      setCTitle(String(p.title || ""));
+      setCSummary(String(p.summary || ""));
+      setCCategory(String(p.category || "职业探索"));
+      setCMediaType(p.mediaType === "video" ? "video" : "article");
+      setCCover(String(p.cover || "/media/ja-official-forum.jpg"));
+      setCBlocks(Array.isArray(p.bodyBlocks) ? (p.bodyBlocks as RichBlock[]) : []);
+      navigate("publish-content");
+    } else if (rec.kind === "activity") {
+      setEditingActivityId(rec.id);
+      setATitle(String(p.title || ""));
+      setASummary(String(p.summary || ""));
+      setACategory(String(p.category || "训练营"));
+      setADate(String(p.date || new Date().toISOString().slice(0, 10)).slice(0, 10));
+      setAPlace(String(p.place || "长沙"));
+      setACapacity(String(p.capacity || 60));
+      setACover(String(p.cover || "/media/ja-competition.jpg"));
+      setABlocks(Array.isArray(p.bodyBlocks) ? (p.bodyBlocks as RichBlock[]) : []);
+      setAFields(Array.isArray(p.registrationFields) && p.registrationFields.length ? (p.registrationFields as RegistrationField[]) : defaultRegistrationFields());
+      setAChallenge(normalizeChallenge(p.challenge));
+      setActSubView("editor");
+      navigate("publish-activities");
+    }
+  };
+
+  // Review Actions
+  const decideOrganization = async (org: Organization, decision: "approved" | "rejected") => {
+    if (decision === "rejected" && !rejectReason.trim()) return flash("退回企业主体认证时请填写补充说明原因");
+    setReviewBusy(true);
+    try {
+      const res = await scopedFetch("/api/admin", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          action: "verify-organization",
+          organizationId: org.id,
+          decision,
+          reason: rejectReason.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) return flash(data.error || "企业认证审核失败");
+      setSelectedReviewOrg(null);
+      setRejectReason("");
+      loadAdminData();
+      flash(decision === "approved" ? `已通过「${org.name}」主体认证，该企业已解锁发布与查看学生权限！` : `已退回「${org.name}」认证申请`);
+    } finally {
+      setReviewBusy(false);
+    }
+  };
+
+  const decideEnterpriseRecord = async (rec: RecordItem, decision: "approved" | "rejected") => {
+    if (decision === "rejected" && !rejectReason.trim()) return flash("退回企业提交内容时请填写修改意见");
+    setReviewBusy(true);
+    try {
+      const res = await scopedFetch("/api/admin", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          id: rec.id,
+          version: rec.version,
+          decision,
+          reason: rejectReason.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) return flash(data.error || "审核处理失败");
+      setSelectedReviewRecord(null);
+      setRejectReason("");
+      loadAdminData();
+      flash(decision === "approved" ? "审核已通过！内容已同步展示至官网与学生端。" : "已退回企业修改并发送站内通知。");
+    } finally {
+      setReviewBusy(false);
+    }
+  };
+
+  // Official Activity Registrations Management & Completion Certification
+  const officialRegistrations = useMemo(
+    () =>
+      registrations
+        .filter((r) => String(r.publisherOwnerId || "").startsWith("ja:"))
+        .filter((r) => regActivityFilter === "all" || r.activityId === regActivityFilter),
+    [registrations, regActivityFilter],
+  );
+
+  const reviewOfficialRegistration = async (regId: string, decision: "approved" | "rejected") => {
+    const note = decision === "rejected" ? prompt("请输入退回报名原因：") || "" : "星光计划官方确认报名通过";
+    if (decision === "rejected" && !note.trim()) return;
+    const res = await scopedFetch("/api/registrations", {
+      method: "PATCH",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ kind, payload }),
+      body: JSON.stringify({ scope: "ja", registrationId: regId, decision, note }),
     });
-    const result = await response.json();
-    setSaving(false);
-    if (!response.ok) {
-      await onPublished(result.error || "发布失败");
-      return;
-    }
-    setForm((v) => ({ ...v, title: "", summary: "" }));
-    await onPublished("星光计划内容已直接发布，公开目录与学生端已同步");
-    } catch { setPublishError("网络异常，未能确认发布结果。请先刷新发布记录，避免重复提交。"); }
-    finally { setSaving(false); }
+    const data = await res.json();
+    if (!res.ok) return flash(data.error || "报名审核失败");
+    loadAdminData();
+    flash(decision === "approved" ? "已确认学员报名通过" : "已退回该报名");
   };
-  return (
-    <section className="admin-publisher studio-admin-publisher">
-      {publishError && <p role="alert" className="field-error">{publishError}</p>}
-      <div className="admin-publisher-intro">
-        <small>DIRECT PUBLISH · CONTENT STUDIO</small>
-        <h2>由星光计划直接发布活动或成长内容</h2>
-        <p>
-          星光计划可用结构化字段 +
-          富媒体内容块发布活动、文章或视频。活动可设置报名表、议程、能力目标和首页推荐。
-        </p>
-      </div>
-      <div className="publish-kind">
-        <button
-          className={kind === "activity" ? "active" : ""}
-          onClick={() => switchKind("activity")}
-        >
-          成长活动
-        </button>
-        <button
-          className={kind === "content" ? "active" : ""}
-          onClick={() => switchKind("content")}
-        >
-          文章 / 视频
-        </button>
-      </div>
-      <nav className="studio-steps">
-        {(kind === "activity"
-          ? ["基础信息", "报名设置", "添加图片", "预览"]
-          : ["基础信息", "正文排版", "预览"]
-        ).map((name) => (
-          <button
-            key={name}
-            className={step === name ? "active" : ""}
-            onClick={() => setStep(name)}
-          >
-            {kind === "activity" && name === "基础信息" ? "展示内容" : kind === "activity" && name === "报名设置" ? "设置问题" : name}
-          </button>
-        ))}
-      </nav>
-      <div className="admin-studio-grid">
-        <div className="admin-publisher-fields">
-          {step === "基础信息" && (
-            <>
-              <label>
-                标题
-                <input
-                  value={form.title}
-                  onChange={(e) => change("title", e.target.value)}
-                  placeholder={kind === "activity" ? "活动名称" : "内容标题"}
-                />
-              </label>
-              <label>
-                分类
-                <select
-                  value={form.category}
-                  onChange={(e) => change("category", e.target.value)}
-                >
-                  {(kind === "activity"
-                    ? activityCategories
-                    : contentCategories
-                  ).map((c) => (
-                    <option key={c}>{c}</option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                展示排名（留空自动排在末尾）
-                <input
-                  type="number"
-                  min={1}
-                  step={1}
-                  value={form.sortOrder}
-                  onChange={(e) => change("sortOrder", e.target.value)}
-                  placeholder="从1开始，数字越小越靠前"
-                />
-              </label>
-              <label className="switch-line">
-                <input
-                  type="checkbox"
-                  checked={form.featured}
-                  onChange={(e) => change("featured", e.target.checked)}
-                />
-                <span>首页推荐展示</span>
-              </label>
-              <label className="full">
-                摘要
-                <textarea
-                  rows={4}
-                  value={form.summary}
-                  onChange={(e) => change("summary", e.target.value)}
-                  placeholder="请清晰说明活动或内容的价值"
-                />
-              </label>
-              {kind === "activity" ? (
-                <>
-                  <label>
-                    活动地点
-                    <input
-                      value={form.place}
-                      onChange={(e) => change("place", e.target.value)}
-                    />
-                  </label>
-                  <label>
-                    活动日期
-                    <input
-                      type="date"
-                      value={form.date}
-                      onChange={(e) => change("date", e.target.value)}
-                    />
-                  </label>
-                  <label>
-                    人数上限
-                    <input
-                      type="number"
-                      min="1"
-                      value={form.capacity}
-                      onChange={(e) => change("capacity", e.target.value)}
-                    />
-                  </label>
-                </>
-              ) : (
-                <>
-                  <label>
-                    阅读 / 观看时长
-                    <input
-                      value={form.duration}
-                      onChange={(e) => change("duration", e.target.value)}
-                    />
-                  </label>
-                  <label>
-                    内容形式
-                    <select
-                      value={form.mediaType}
-                      onChange={(e) => change("mediaType", e.target.value)}
-                    >
-                      <option value="article">图文文章</option>
-                      <option value="video">视频</option>
-                    </select>
-                  </label>
-                </>
-              )}
-              {kind === "content" && <label className="media-upload full">
-                封面图片或视频
-                <input
-                  type="file"
-                  accept="image/*,video/mp4,video/webm"
-                  onChange={(e) => media(e.target.files?.[0])}
-                />
-                <span>{form.cover ? "✓ 已设置封面" : "选择文件"}</span>
-              </label>}
-            </>
-          )}
-          {step === "预览" && kind === "activity" && <div className="full"><ChallengeBrief value={challenge} /></div>}
-          {((kind === "activity" && step === "基础信息") || step === "正文排版") && (
-            <>{kind === "activity" && <div className="full"><ChallengeEditor value={challenge} onChange={setChallenge} />{publishError && <p role="alert" className="field-error">{publishError}</p>}</div>}<AdminBlockEditor blocks={blocks} setBlocks={setBlocks} /></>
-          )}{" "}
-          {step === "报名设置" && (
-            <RegistrationFormEditor value={registrationFields} onChange={setRegistrationFields} />
-          )}{" "}
-          {step === "添加图片" && <PublicationImages cover={form.cover} coverType={form.coverType} gallery={gallery} onCover={(cover, coverType) => setForm(v => ({ ...v, cover, coverType }))} onGallery={setGallery} onBusy={setImagesBusy} upload={async file => { const data = new FormData(); data.append("file", file); data.append("purpose", "media"); const response = await scopedFetch("/api/files", { method: "POST", headers: { "x-starlight-scope": "admin" }, body: data }); const result = await response.json(); if (!response.ok) throw new Error(result.error || "上传失败"); return result; }} />}
-          {(step === "成长设计" || (kind === "activity" && step === "基础信息")) && (
-            <>
-              <label className="full">
-                活动议程（每行一个环节）
-                <textarea
-                  rows={5}
-                  value={form.agenda}
-                  onChange={(e) => change("agenda", e.target.value)}
-                />
-              </label>
-              <fieldset className="ability-picker full">
-                <legend>预期培养维度</legend>
-                {abilityOptions.map((tag) => (
-                  <label key={tag}>
-                    <input
-                      type="checkbox"
-                      checked={abilities.includes(tag)}
-                      onChange={() =>
-                        setAbilities((v) =>
-                          v.includes(tag)
-                            ? v.filter((x) => x !== tag)
-                            : [...v, tag],
-                        )
-                      }
-                    />
-                    <span>{tag}</span>
-                  </label>
-                ))}
-              </fieldset>
-            </>
-          )}{" "}
-          {step === "预览" && (
-            <AdminPreview
-              item={{
-                ...form,
-                bodyBlocks: blocks,
-                abilityTags: abilities,
-                registrationFields,
-                gallery,
-              }}
-            />
-          )}
-        </div>
-        <aside className="studio-preview">
-          <b>学生端实时预览</b>
-          <AdminPreview
-            item={{
-              ...form,
-              bodyBlocks: blocks,
-              abilityTags: abilities,
-              registrationFields,
-              gallery,
-            }}
-          />
-        </aside>
-      </div>
-      <button
-        className="admin-publish-button"
-        disabled={saving || imagesBusy}
-        onClick={publish}
-      >
-        {saving
-          ? "正在发布…"
-          : "立即发布 →"}
-      </button>
-    </section>
-  );
-}
 
-function JAFeedbackDesk({
-  onNotice,
-}: {
-  onNotice: (message: string) => void;
-}) {
-  const [comments, setComments] = useState<ManagedComment[]>([]),
-    [selected, setSelected] = useState<ManagedComment | null>(null),
-    [reply, setReply] = useState(""),
-    [query, setQuery] = useState(""),
-    [status, setStatus] = useState("pending"),
-    [loading, setLoading] = useState(true),
-    [saving, setSaving] = useState(false),
-    [error, setError] = useState("");
-  useEffect(() => {
-    if (!selected) return;
-    const close = (event: KeyboardEvent) => event.key === "Escape" && setSelected(null);
-    document.addEventListener("keydown", close);
-    return () => document.removeEventListener("keydown", close);
-  }, [selected]);
-  const load = async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const response = await scopedFetch("/api/social?scope=ja");
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "互动数据读取失败");
-      setComments(data.comments || []);
-    } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : "互动数据读取失败");
-    } finally {
-      setLoading(false);
-    }
-  };
-  useEffect(() => {
-    let active = true;
-    scopedFetch("/api/social?scope=ja")
-      .then(async (response) => {
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error || "互动数据读取失败");
-        if (active) setComments(data.comments || []);
-      })
-      .catch((loadError) => {
-        if (active)
-          setError(loadError instanceof Error ? loadError.message : "互动数据读取失败");
-      })
-      .finally(() => active && setLoading(false));
-    return () => {
-      active = false;
-    };
-  }, []);
-  const shown = comments.filter((comment) => {
-    const matchesStatus =
-      status === "all" ||
-      (status === "pending" ? !comment.replyBody : Boolean(comment.replyBody));
-    const text = `${comment.contentTitle} ${comment.authorName} ${comment.body}`.toLowerCase();
-    return matchesStatus && (!query.trim() || text.includes(query.trim().toLowerCase()));
-  });
-  const act = async (action: "reply" | "delete") => {
-    if (!selected || saving) return;
-    if (action === "reply" && reply.trim().length < 2) {
-      onNotice("请填写至少 2 个字的回复");
-      return;
-    }
-    if (action === "delete" && !window.confirm("确定删除该评论吗？此操作会留下审计记录。")) return;
-    setSaving(true);
-    const response = await scopedFetch("/api/social", {
+  const completeOfficialActivityBatch = async () => {
+    const approvedIds = officialRegistrations.filter((r) => r.status === "approved").map((r) => r.id);
+    if (!approvedIds.length) return flash("当前筛选下没有“已通过”状态的参营学员可完结认证");
+    const res = await scopedFetch("/api/registrations", {
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        commentId: selected.id,
-        action,
-        reply: reply.trim(),
+        action: "complete-activity",
         scope: "ja",
+        registrationIds: approvedIds,
+        activityId: regActivityFilter !== "all" ? regActivityFilter : undefined,
+        closeActivity: regActivityFilter !== "all",
       }),
     });
-    const data = await response.json();
-    setSaving(false);
-    if (!response.ok) {
-      onNotice(data.error || "处理失败");
-      return;
-    }
-    onNotice(action === "reply" ? "星光计划回复已同步到学生端" : "评论已删除");
-    setSelected(null);
-    setReply("");
-    await load();
+    const data = await res.json();
+    if (!res.ok) return flash(data.error || "活动完结认证失败");
+    loadAdminData();
+    flash(`活动结营认证完成！已为 ${data.certifiedCount || approvedIds.length} 名学员自动签发「✦ 星光计划官方认证」画像。`);
   };
-  return (
-    <>
-      <section className="feedback-summary ja-feedback-summary">
-        <div><small>待回复</small><b>{comments.filter((item) => !item.replyBody).length}</b></div>
-        <div><small>已回复</small><b>{comments.filter((item) => item.replyBody).length}</b></div>
-        <div><small>全部评论</small><b>{comments.length}</b></div>
-      </section>
-      <section className="feedback-toolbar">
-        <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索内容、学生或评论" />
-        <select value={status} onChange={(event) => setStatus(event.target.value)}>
-          <option value="pending">待回复</option><option value="replied">已回复</option><option value="all">全部评论</option>
-        </select>
-        <button onClick={load}>刷新</button>
-      </section>
-      {loading ? <div className="admin-empty">正在读取互动数据…</div> : error ? (
-        <div className="admin-empty"><b>读取失败</b><p>{error}</p><button onClick={load}>重试</button></div>
-      ) : shown.length === 0 ? (
-        <div className="admin-empty"><b>当前没有需要处理的评论</b><p>企业或星光计划发布内容下的学生留言会集中到这里。</p></div>
-      ) : (
-        <div className="feedback-list">
-          {shown.map((comment) => (
-            <button key={comment.id} onClick={() => { setSelected(comment); setReply(comment.replyBody || ""); }}>
-              <span><b>{comment.contentTitle}</b><small>{new Date(comment.createdAt).toLocaleString("zh-CN")}</small></span>
-              <p><strong>{comment.authorName}</strong>{comment.body}</p><em>{comment.replyBody ? "已回复" : "待回复"}</em>
-            </button>
-          ))}
-        </div>
-      )}
-      {selected && (
-        <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setSelected(null)}>
-          <section className="dialog feedback-dialog" role="dialog" aria-modal="true" aria-label="星光计划评论处理">
-            <button className="dialog-close" aria-label="关闭评论处理" onClick={() => setSelected(null)}>×</button>
-            <small>STARLIGHT COMMENT OPERATIONS</small><h1>{selected.contentTitle}</h1>
-            <article><b>{selected.authorName}</b><p>{selected.body}</p><small>{new Date(selected.createdAt).toLocaleString("zh-CN")}</small></article>
-            <label>星光计划项目团队回复<textarea rows={5} value={reply} onChange={(event) => setReply(event.target.value)} /></label>
-            <div className="dialog-actions"><button className="danger-text-btn" onClick={() => act("delete")}>删除评论</button><button className="primary-btn" disabled={saving || reply.trim().length < 2} onClick={() => act("reply")}>{saving ? "正在处理…" : "发布回复"}</button></div>
-          </section>
-        </div>
-      )}
-    </>
-  );
-}
 
-function IntegrityDesk({
-  items,
-  onSaved,
-}: {
-  items: RecordItem[];
-  onSaved: (message: string) => Promise<void>;
-}) {
-  const [form, setForm] = useState({
-      target: "",
-      type: "学生",
-      summary: "",
-      level: "观察",
-      incidentDate: new Date().toISOString().slice(0, 10),
-      handling: "",
-      evidence: "",
-      expiresAt: "",
-    }),
-    [saving, setSaving] = useState(false),
-    [query, setQuery] = useState(""),
-    [status, setStatus] = useState("active");
-  const change = (key: string, value: string) =>
-    setForm((v) => ({ ...v, [key]: value }));
-  const save = async () => {
-    if (!form.target.trim() || !form.summary.trim()) {
-      await onSaved("请填写对象名称和事实说明");
-      return;
+  const exportOfficialRegCsv = () => {
+    if (!officialRegistrations.length) return flash("当前无可导出的报名名单");
+    const esc = (v: unknown) => `"${String(v ?? "").replaceAll('"', '""')}"`;
+    const head = ["活动名称", "学员姓名", "联系电话", "邮箱", "学校专业", "报名状态", "完结认证", "报名时间", "完整问卷回答"];
+    const rows = officialRegistrations.map((r) =>
+      [
+        r.activityTitle,
+        r.answers.name || "",
+        r.answers.phone || "",
+        r.answers.email || "",
+        r.answers.school || "",
+        r.status,
+        r.attendanceStatus === "completed" ? "已授官方画像" : "未结营",
+        r.createdAt,
+        Object.entries(r.answers)
+          .map(([k, v]) => `${answerLabel(k, r.formFields)}:${answerText(v, r.formFields?.find((f) => f.id === k))}`)
+          .join("；"),
+      ]
+        .map(esc)
+        .join(","),
+    );
+    const url = URL.createObjectURL(new Blob([`\uFEFF${[head.join(","), ...rows].join("\n")}`], { type: "text/csv;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `星光计划_官方活动报名名单_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  // Tech Owner Exclusive Actions
+  const issueReviewerKey = async () => {
+    if (!newKeyLabel.trim()) return flash("请填写该审核密钥的使用人或岗位备注（如：审核专员-李老师）");
+    setKeyBusy(true);
+    try {
+      const res = await scopedFetch("/api/admin-auth/keys", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ label: newKeyLabel.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) return flash(data.error || "签发审核密钥失败");
+      setNewlyIssuedKey(data.credential.key);
+      setNewKeyLabel("");
+      loadKeys();
+      await navigator.clipboard?.writeText(data.credential.key).catch(() => {});
+      flash("已生成全新 STARPLAN-REVIEW- 审核端密钥并复制至剪贴板！请妥善保存，明文仅展示一次。");
+    } finally {
+      setKeyBusy(false);
     }
-    setSaving(true);
-    const response = await scopedFetch("/api/admin", {
+  };
+
+  const revokeKey = async (id: string, label: string) => {
+    setKeyBusy(true);
+    try {
+      const res = await scopedFetch(`/api/admin-auth/keys/${encodeURIComponent(id)}`, { method: "DELETE" });
+      const data = await res.json();
+      if (!res.ok) return flash(data.error || "吊销失败");
+      loadKeys();
+      flash(`已吊销审核密钥「${label}」，其活跃登录会话已同步强制下线。`);
+    } finally {
+      setKeyBusy(false);
+    }
+  };
+
+  const toggleModuleSetting = async (key: string, currentVal: string) => {
+    const nextVal = currentVal === "false" ? "true" : "false";
+    const res = await scopedFetch("/api/admin", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "update-setting", settingKey: key, settingValue: nextVal }),
+    });
+    const data = await res.json();
+    if (!res.ok) return flash(data.error || "模块开关更新失败");
+    setSettings((s) => ({ ...s, [key]: nextVal }));
+    flash(`系统模块开关已切换为：${nextVal === "true" ? "正式开放" : "维护 / 敬请期待"}`);
+  };
+
+  const exportFullTableCsv = async (table: "users" | "organizations" | "records" | "registrations" | "audit_logs") => {
+    const res = await scopedFetch("/api/admin", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "export-full-table", exportTable: table }),
+    });
+    const data = await res.json();
+    if (!res.ok || !Array.isArray(data.rows)) return flash(data.error || "导出失败");
+    if (!data.rows.length) return flash("该表当前无记录");
+    const cols = Object.keys(data.rows[0]);
+    const esc = (v: unknown) => `"${String(v ?? "").replaceAll('"', '""')}"`;
+    const csv = [cols.join(","), ...data.rows.map((r: Record<string, unknown>) => cols.map((c) => esc(r[c])).join(","))].join("\n");
+    const url = URL.createObjectURL(new Blob([`\uFEFF${csv}`], { type: "text/csv;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `starplan_tech_export_${table}_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    flash(`已导出底表 ${table}（共 ${data.rows.length} 行）`);
+  };
+
+  const toggleAccountFreeze = async (u: UserAccountRow) => {
+    const nextStatus = u.status === "suspended" ? "active" : "suspended";
+    const res = await scopedFetch("/api/admin", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "set-user-status", userId: u.id, userStatus: nextStatus }),
+    });
+    const data = await res.json();
+    if (!res.ok) return flash(data.error || "账号状态变更失败");
+    loadAdminData();
+    flash(nextStatus === "suspended" ? `已冻结账号 ${u.email} 并强制下线其活跃会话` : `已解封恢复账号 ${u.email}`);
+  };
+
+  const forceRevokeOrg = async (org: Organization) => {
+    const res = await scopedFetch("/api/admin", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "force-revoke-organization", organizationId: org.id, reason: "技术负责人执行资质复核吊销" }),
+    });
+    if (res.ok) {
+      loadAdminData();
+      flash(`已强制撤销企业「${org.name}」的认证状态`);
+    }
+  };
+
+  const addBlacklist = async () => {
+    if (!blTitle.trim() || !blSummary.trim()) return flash("请填写诚信记录主体与事由说明");
+    const res = await scopedFetch("/api/admin", {
       method: "PUT",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        kind: "blacklist",
-        payload: {
-          title: `${form.type}诚信记录：${form.target}`,
-          summary: form.summary,
-          target: form.target,
-          type: form.type,
-          level: form.level,
-          incidentDate: form.incidentDate,
-          handling: form.handling,
-          evidence: form.evidence,
-          expiresAt: form.expiresAt,
-          state: "active",
-        },
-      }),
+      body: JSON.stringify({ kind: "blacklist", payload: { title: blTitle.trim(), summary: blSummary.trim() } }),
     });
-    const result = await response.json();
-    setSaving(false);
-    if (!response.ok) {
-      await onSaved(result.error || "记录失败");
-      return;
+    if (res.ok) {
+      setBlTitle("");
+      setBlSummary("");
+      loadAdminData();
+      flash("诚信治理黑名单记录已写入");
     }
-    setForm({
-      target: "",
-      type: "学生",
-      summary: "",
-      level: "观察",
-      incidentDate: new Date().toISOString().slice(0, 10),
-      handling: "",
-      evidence: "",
-      expiresAt: "",
-    });
-    await onSaved("诚信记录已保存");
   };
-  const resolve = async (item: RecordItem) => {
-    if (!window.confirm("确认将该诚信记录标记为已解除吗？记录仍会保留在审计中。")) return;
-    const response = await scopedFetch("/api/admin", {
-      method: "PUT",
+
+  const handleLogout = async () => {
+    await scopedFetch("/api/admin-auth/logout", {
+      method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        id: item.id,
-        kind: "blacklist",
-        payload: {
-          ...item.payload,
-          state: "resolved",
-          resolvedAt: new Date().toISOString(),
-        },
-      }),
+      body: JSON.stringify({ scope: isTechPortal ? "tech" : "review" }),
     });
-    const data = await response.json();
-    await onSaved(response.ok ? "诚信记录已标记为解除" : data.error || "更新失败");
+    location.assign("/");
   };
-  const shown = items.filter((item) => {
-    const state = String(item.payload.state || "active");
-    const text = `${item.payload.target || ""} ${item.payload.summary || ""} ${item.payload.type || ""}`.toLowerCase();
-    return (status === "all" || state === status) && (!query.trim() || text.includes(query.trim().toLowerCase()));
-  });
-  return (
-    <section className="integrity-desk">
-      <div className="integrity-form">
-        <small>HONESTY PRINCIPLE</small>
-        <h2>诚信记录</h2>
-        <p>
-          用于测试阶段记录虚假信息、失约、恶意提交等情况。正式上线后可接入学生或企业账号限制。
-        </p>
-        <label>
-          对象名称
-          <input
-            value={form.target}
-            onChange={(e) => change("target", e.target.value)}
-            placeholder="学生姓名 / 企业名称"
-          />
-        </label>
-        <label>
-          对象类型
-          <select
-            value={form.type}
-            onChange={(e) => change("type", e.target.value)}
-          >
-            <option>学生</option>
-            <option>企业</option>
-          </select>
-        </label>
-        <label>
-          处理等级
-          <select
-            value={form.level}
-            onChange={(e) => change("level", e.target.value)}
-          >
-            <option>观察</option>
-            <option>限制操作</option>
-            <option>黑名单永久保留</option>
-          </select>
-        </label>
-        <label>
-          记录原因
-          <textarea
-            rows={4}
-            value={form.summary}
-            onChange={(e) => change("summary", e.target.value)}
-          />
-        </label>
-        <label>
-          发生日期
-          <input type="date" value={form.incidentDate} onChange={(e) => change("incidentDate", e.target.value)} />
-        </label>
-        <label>
-          已采取措施
-          <textarea rows={3} value={form.handling} onChange={(e) => change("handling", e.target.value)} placeholder="例如：电话核实、书面提醒或限制报名" />
-        </label>
-        <label>
-          证据或工单编号
-          <input value={form.evidence} onChange={(e) => change("evidence", e.target.value)} placeholder="只记录内部编号，不粘贴敏感原文" />
-        </label>
-        <label>
-          限制到期日（选填）
-          <input type="date" value={form.expiresAt} onChange={(e) => change("expiresAt", e.target.value)} />
-        </label>
-        <button disabled={saving} onClick={save}>
-          {saving ? "正在保存…" : "保存诚信记录"}
-        </button>
-      </div>
-      <div className="integrity-list">
-        <div className="integrity-list-toolbar">
-          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="搜索对象或事实说明" />
-          <select value={status} onChange={(e) => setStatus(e.target.value)}><option value="active">生效中</option><option value="resolved">已解除</option><option value="all">全部记录</option></select>
-        </div>
-        {shown.length === 0 ? (
-          <p>暂无诚信记录。</p>
-        ) : (
-          shown.map((item) => (
-            <article key={item.id}>
-              <header><b>{String(item.payload.target || item.payload.title)}</b><em>{String(item.payload.state || "active") === "resolved" ? "已解除" : "生效中"}</em></header>
-              <span>
-                {String(item.payload.type)} · {String(item.payload.level)}
-              </span>
-              <p>{String(item.payload.summary)}</p>
-              {Boolean(item.payload.handling) && <small>处理：{String(item.payload.handling)}</small>}
-              {Boolean(item.payload.evidence) && <small>凭证：{String(item.payload.evidence)}</small>}
-              {String(item.payload.state || "active") !== "resolved" && <button onClick={() => resolve(item)}>标记为已解除</button>}
-            </article>
-          ))
-        )}
-      </div>
-    </section>
-  );
-}
 
-function ReviewDrawer({
-  selected,
-  reason,
-  setReason,
-  decide,
-  configure,
-  remove,
-  close,
-}: {
-  selected: RecordItem;
-  reason: string;
-  setReason: (value: string) => void;
-  decide: (
-    decision: "approved" | "rejected",
-    settings?: { sortOrder: number; category: string; featured: boolean },
-  ) => void;
-  configure: (settings: {
-    sortOrder: number;
-    category: string;
-    featured: boolean;
-  }) => void;
-  close: () => void;
-  remove: (reason: string) => Promise<void>;
-}) {
-  useDialogEscape(close);
-  const risk = reviewRiskOf(selected);
-  const isPlatformPublication = String(selected.ownerId || "").startsWith("ja:");
-  const [deletionReason, setDeletionReason] = useState("");
-  const [removalConfirmed, setRemovalConfirmed] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const [deletionError, setDeletionError] = useState("");
-  const [sortOrder, setSortOrder] = useState(
-      String(selected.payload.sortOrder || ""),
-    ),
-    [category, setCategory] = useState(
-      String(
-        selected.kind === "job"
-          ? selected.payload.jobCategory || jobCategories[0]
-          : selected.payload.category || contentCategories[0],
-      ),
-    ),
-    [featured, setFeatured] = useState(Boolean(selected.payload.featured));
-  const choices =
-    selected.kind === "job"
-      ? jobCategories
-      : selected.kind === "activity"
-        ? activityCategories
-        : contentCategories;
-  const blocks = (selected.payload.bodyBlocks as RichBlock[] | undefined) || [];
   return (
-    <div className="admin-review-drawer">
-      <button className="drawer-close" aria-label="关闭审核详情" onClick={close}>
-        ×
-      </button>
-      <small>{kindName(selected.kind)}内容管理</small>
-      <h1>{String(selected.payload.title || "未命名")}</h1>
-      <div className="review-drawer-summary">
-        <span className={`review-risk ${risk.level}`}>
-          {risk.level === "high" ? "高风险" : risk.level === "medium" ? "需核验" : "信息较完整"}
-        </span>
-        <span>{isPlatformPublication ? "星光计划直接发布" : "企业发布内容管理"}</span>
-        <span>信息完整度 {risk.score}%</span>
-      </div>
-      <div className="review-meta">
-        <span>
-          <b>发布方</b>
-          {String(
-            selected.payload.company ||
-              selected.payload.publisher ||
-              "湖南平台",
-          )}
-        </span>
-        <span>
-          <b>提交时间</b>
-          {new Date(String(selected.payload.submittedAt || selected.updatedAt)).toLocaleString("zh-CN")}
-        </span>
-        {selected.kind === "job" && (
-          <>
-            <span>
-              <b>岗位类别</b>
-              {String(selected.payload.jobCategory || "未选择")}
-            </span>
-            <span>
-              <b>区域</b>
-              {String(
-                selected.payload.region || selected.payload.city || "湖南",
-              )}
-            </span>
-            <span>
-              <b>招聘邮箱</b>
-              {String(selected.payload.contactEmail || "未填写")}
-            </span>
-          </>
-        )}
-      </div>
-      <section className="review-evidence">
-        <div className="review-evidence-head">
-          <div><small>PRE-PUBLISH CHECK</small><h3>公开前核验清单</h3></div>
-          <b>{risk.issues.length ? `${risk.issues.length} 项需确认` : "基础检查通过"}</b>
-        </div>
-        <ul>
-          {[
-            ["发布主体", publisherOf(selected) !== "湖南平台", "发布方名称明确"],
-            ["封面素材", Boolean(selected.payload.cover), "已提供可公开展示的封面"],
-            ["内容摘要", String(selected.payload.summary || "").trim().length >= 20, "摘要不少于 20 字"],
-            ["正文结构", ((selected.payload.bodyBlocks as RichBlock[] | undefined) || []).length > 0, "正文包含有效内容区块"],
-            ...(selected.kind === "activity"
-              ? [
-                  ["活动要素", Boolean(selected.payload.date && selected.payload.place), "日期与地点完整"],
-                  ["报名规则", ((selected.payload.registrationFields as Field[] | undefined) || []).length > 0, "报名字段已配置"],
-                ]
-              : [["内容分类", Boolean(selected.payload.category), "内容分类已选择"]]),
-          ].map(([name, passed, text]) => (
-            <li className={passed ? "passed" : "attention"} key={String(name)}>
-              <span>{passed ? "✓" : "!"}</span><div><b>{String(name)}</b><p>{String(text)}</p></div>
-            </li>
-          ))}
-        </ul>
-        {risk.issues.includes("包含外部链接，需核验") && (
-          <p className="review-link-warning">检测到外部链接，请确认链接归属、有效性和隐私说明后再公开。</p>
-        )}
-      </section>
-      {Boolean(selected.payload.cover) && (
-        <img src={String(selected.payload.cover)} alt="发布方上传的审核素材" />
-      )}
-      <div className="review-settings">
-        <label>
-          分类
-          <select
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
-          >
-            {choices.map((item) => (
-              <option key={item}>{item}</option>
+    <div className="v3-console-shell">
+      <aside className={`v3-console-sidebar ${isTechPortal ? "is-tech" : ""}`}>
+        <a href="/" className="side-brand" title="返回官网首页（保持登录态）">
+          <BrandLogo />
+        </a>
+
+        <WorkspaceMenu>
+          <div className="v3-console-role-tag">
+            <small>{isTechPortal ? "TECH OWNER · 最高技术端" : "REVIEW DESK · 专业审核端"}</small>
+            <strong>{operator}</strong>
+          </div>
+
+          <nav className="v3-console-nav" aria-label="控制台主菜单">
+            {businessMenu.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                className={tab === m.id ? "is-active" : ""}
+                aria-current={tab === m.id ? "page" : undefined}
+                onClick={() => navigate(m.id)}
+              >
+                <span>{m.label}</span>
+                {m.id === "review" && totalPendingCount > 0 && (
+                  <span className="v3-badge v3-badge-warn" style={{ height: "20px", padding: "0 6px" }}>{totalPendingCount}</span>
+                )}
+              </button>
             ))}
-          </select>
-        </label>
-        <label>
-          展示排名（从1开始）
-          <input
-            type="number"
-            min={1}
-            step={1}
-            value={sortOrder}
-            onChange={(e) => setSortOrder(e.target.value)}
-          />
-        </label>
-        <label className="switch-line">
-          <input
-            type="checkbox"
-            checked={featured}
-            onChange={(e) => setFeatured(e.target.checked)}
-          />
-          <span>首页推荐</span>
-        </label>
-      </div>
-      <p>数字越小越靠前；重复排名会将原项目及后续项目顺延。各栏目独立排序，首页推荐不改变栏目名次。</p>
-      <h3>简介</h3>
-      <p>{String(selected.payload.summary || "无")}</p>
-      {blocks.length > 0 && (
-        <AdminPreview
-          item={{
-            title: String(selected.payload.title || ""),
-            summary: String(selected.payload.summary || ""),
-            cover: String(
-              selected.payload.cover || "/media/ja-career-fair.jpg",
-            ),
-            coverType: String(selected.payload.coverType || "image"),
-            category: String(
-              selected.kind === "job"
-                ? selected.payload.jobCategory || ""
-                : selected.payload.category || "",
-            ),
-            date: String(selected.payload.date || ""),
-            place: String(
-              selected.payload.place || selected.payload.city || "",
-            ),
-            bodyBlocks: blocks,
-            abilityTags: selected.payload.abilityTags as string[] | undefined,
-            registrationFields: selected.payload.registrationFields as
-              | Field[]
-              | undefined,
-          }}
-        />
-      )}
-      {Array.isArray(selected.payload.agenda) && (
-        <>
-          <h3>活动议程</h3>
-          <ul>
-            {(selected.payload.agenda as string[]).map((x) => (
-              <li key={x}>{x}</li>
-            ))}
-          </ul>
-        </>
-      )}
-      {Array.isArray(selected.payload.registrationFields) && (
-        <>
-          <h3>活动报名字段</h3>
-          <ul>
-            {(selected.payload.registrationFields as Field[]).map((field) => (
-              <li key={field.id}>
-                {field.label} · {field.required ? "必填" : "选填"}
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-      {Array.isArray(selected.payload.responsibilities) && (
-        <>
-          <h3>岗位职责</h3>
-          <ul>
-            {selected.payload.responsibilities.map((x) => (
-              <li key={String(x)}>{String(x)}</li>
-            ))}
-          </ul>
-        </>
-      )}
-      {Array.isArray(selected.payload.requirements) && (
-        <>
-          <h3>能力要求</h3>
-          <ul>
-            {selected.payload.requirements.map((x) => (
-              <li key={String(x)}>{String(x)}</li>
-            ))}
-          </ul>
-        </>
-      )}
-      {!isPlatformPublication && (!selected.payload.reviewStatus || selected.payload.reviewStatus === "pending") && <label>
-        星光计划审核意见
-        <textarea
-          rows={4}
-          value={reason}
-          onChange={(e) => setReason(e.target.value)}
-          placeholder="通过时可填写确认意见；退回时必须说明修改内容"
-        />
-      </label>}
-      {!selected.payload.reviewStatus ||
-      selected.payload.reviewStatus === "pending" ? (
-        <div className="drawer-actions">
-          <button
-            onClick={() =>
-              decide("rejected", {
-                sortOrder: Number(sortOrder) || 0,
-                category,
-                featured,
-              })
-            }
-          >
-            退回企业修改
-          </button>
-          <button
-            className="approve"
-            onClick={() =>
-              decide("approved", {
-                sortOrder: Number(sortOrder) || 0,
-                category,
-                featured,
-              })
-            }
-          >
-            审核通过并公开
-          </button>
-        </div>
-      ) : (
-        <>
-          <p className="review-result">
-            当前状态：{stateName(selected.payload.reviewStatus)}
-            <br />
-            {String(selected.payload.reviewNote || "")}
-          </p>
-          {selected.payload.reviewStatus === "approved" && (
-            <button
-              className="save-display-settings"
-              onClick={() =>
-                configure({
-                  sortOrder: Number(sortOrder) || 0,
-                  category,
-                  featured,
-                })
-              }
-            >
-              保存展示设置
+
+            {isTechPortal && (
+              <>
+                <div className="v3-console-nav-divider">最高技术负责人独有权限</div>
+                {techExclusiveMenu.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    className={tab === m.id ? "is-active" : ""}
+                    aria-current={tab === m.id ? "page" : undefined}
+                    onClick={() => navigate(m.id)}
+                  >
+                    <span>{m.label}</span>
+                  </button>
+                ))}
+              </>
+            )}
+          </nav>
+
+          <div style={{ display: "grid", gap: "8px", paddingTop: "12px", borderTop: "1px solid rgba(153,217,223,0.14)" }}>
+            <a href="/" className="v3-btn v3-btn-ghost-dark v3-btn-sm" style={{ justifyContent: "flex-start" }}>
+              ← 返回官网浏览（免重登）
+            </a>
+            <button type="button" className="v3-btn v3-btn-ghost-dark v3-btn-sm" style={{ justifyContent: "flex-start", color: "#f65f4e" }} onClick={handleLogout}>
+              退出当前后台会话
             </button>
-          )}
-        </>
-      )}
-      <section className="publication-removal">
-        <h3>删除发布内容</h3>
-        <p>删除后将从官网和学生端移除，企业无法自行恢复；已有报名、比赛成果与审计记录保留。</p>
-        <label>删除原因<textarea rows={3} value={deletionReason} onChange={event => setDeletionReason(event.target.value)} maxLength={1000} placeholder="原因会通知发布方" /></label>
-        <label className="switch-line"><input type="checkbox" checked={removalConfirmed} disabled={deleting} onChange={event => setRemovalConfirmed(event.target.checked)} /><span>确认从官网和学生端移除此内容，并通知发布方</span></label>
-        {deletionError && <p role="alert">{deletionError}</p>}
-        <button className="danger-text-btn" disabled={deleting || !deletionReason.trim() || !removalConfirmed} onClick={async () => {
-          setDeleting(true); setDeletionError("");
-          try { await remove(deletionReason.trim()); }
-          catch (error) { setDeletionError(error instanceof Error ? error.message : "删除失败"); }
-          finally { setDeleting(false); }
-        }}>{deleting ? "正在删除…" : "删除此内容"}</button>
-      </section>
+          </div>
+        </WorkspaceMenu>
+      </aside>
+
+      <div className="v3-console-main">
+        <header className="v3-console-topbar">
+          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+            <span className={`v3-badge ${isTechPortal ? "v3-badge-star-partner" : "v3-badge-official"}`}>
+              {isTechPortal ? "✦ 总体技术负责人 · 最高权限" : "专业内容与企业审核端"}
+            </span>
+            <strong style={{ fontSize: "15px", color: "#18303a" }}>
+              {[...businessMenu, ...techExclusiveMenu].find((x) => x.id === tab)?.label || "管理工作台"}
+            </strong>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+            <button type="button" className="v3-btn v3-btn-secondary v3-btn-sm" onClick={loadAdminData}>
+              {loading ? "同步中…" : "刷新队列"}
+            </button>
+            <a href="/" className="v3-btn v3-btn-secondary v3-btn-sm">前往官网首页 ↗</a>
+          </div>
+        </header>
+
+        <main className="v3-console-body">
+          <PageTransition identity={`console-${portalMode}-${tab}`} direction={direction} className="ja-workspace-view">
+            {/* ==================== 1. 发布内容 (Official Content Publisher) ==================== */}
+            {tab === "publish-content" && (
+              <div style={{ display: "grid", gap: "18px" }}>
+                <section className="v3-surface-card">
+                  <div className="v3-card-head">
+                    <div>
+                      <h2>{editingContentId ? "编辑星光计划官方内容" : "发布星光计划官方成长内容"}</h2>
+                      <p>采用微信公众号级双栏排版画布，官方内容发布后免审直接进入官网与学生端公开目录。</p>
+                    </div>
+                    <div style={{ display: "flex", gap: "8px" }}>
+                      {editingContentId && (
+                        <button
+                          type="button"
+                          className="v3-btn v3-btn-secondary"
+                          onClick={() => {
+                            setEditingContentId("");
+                            setCTitle("");
+                            setCSummary("");
+                            setCBlocks([]);
+                          }}
+                        >
+                          取消编辑，切换新建
+                        </button>
+                      )}
+                      <button type="button" className="v3-btn v3-btn-primary" disabled={publishingContent} onClick={handlePublishOfficialContent}>
+                        {publishingContent ? "正在发布…" : editingContentId ? "保存更新并同步线上" : "直接发布官方内容"}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr 1fr 1.2fr", gap: "12px" }}>
+                    <label className="v3-field">
+                      <span>文章 / 视频标题 *</span>
+                      <input value={cTitle} onChange={(e) => setCTitle(e.target.value)} placeholder="输入官方文章或视频课程主标题…" />
+                    </label>
+                    <label className="v3-field">
+                      <span>内容分类</span>
+                      <select value={cCategory} onChange={(e) => setCCategory(e.target.value)}>
+                        {contentCategories.map((c) => <option key={c} value={c}>{c}</option>)}
+                      </select>
+                    </label>
+                    <label className="v3-field">
+                      <span>展现形式</span>
+                      <select value={cMediaType} onChange={(e) => setCMediaType(e.target.value as "article" | "video")}>
+                        <option value="article">深度图文</option>
+                        <option value="video">视频课程</option>
+                      </select>
+                    </label>
+                    <label className="v3-field">
+                      <span>列表封面图</span>
+                      <div style={{ display: "flex", gap: "6px" }}>
+                        <input value={cCover} onChange={(e) => setCCover(e.target.value)} style={{ flex: 1 }} />
+                        <label className="v3-btn v3-btn-secondary v3-btn-sm" style={{ height: "35px", cursor: "pointer" }}>
+                          上传
+                          <input
+                            hidden
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            onChange={async (e) => {
+                              const f = e.target.files?.[0];
+                              if (!f) return;
+                              const r = await uploadMedia(f, "media");
+                              if (r?.url) setCCover(r.url);
+                            }}
+                          />
+                        </label>
+                      </div>
+                    </label>
+                  </div>
+
+                  <label className="v3-field">
+                    <span>导读摘要（展示在官网卡片与文章开头）*</span>
+                    <textarea rows={2} value={cSummary} onChange={(e) => setCSummary(e.target.value)} placeholder="用 1–2 句话概括核心看点与收获…" />
+                  </label>
+                </section>
+
+                <WeChatArticleEditor
+                  title={cTitle}
+                  summary={cSummary}
+                  cover={cCover}
+                  publisher="星光计划"
+                  category={cCategory}
+                  blocks={cBlocks}
+                  onChange={setCBlocks}
+                  upload={uploadMedia}
+                />
+              </div>
+            )}
+
+            {/* ==================== 2. 发布活动：训练营 / 共创营 + 报名完结认证 ==================== */}
+            {tab === "publish-activities" && (
+              <div style={{ display: "grid", gap: "18px" }}>
+                <div style={{ display: "flex", gap: "10px", background: "#fff", padding: "12px 16px", borderRadius: "8px", border: "1px solid #d7e2e5" }}>
+                  <button type="button" className={`v3-btn ${actSubView === "editor" ? "v3-btn-primary" : "v3-btn-secondary"}`} onClick={() => setActSubView("editor")}>
+                    发布 / 编辑训练营与共创营
+                  </button>
+                  <button type="button" className={`v3-btn ${actSubView === "registrations" ? "v3-btn-primary" : "v3-btn-secondary"}`} onClick={() => setActSubView("registrations")}>
+                    活动报名审核 & 完结授予官方画像（{registrations.filter((r) => String(r.publisherOwnerId || "").startsWith("ja:")).length}）
+                  </button>
+                </div>
+
+                {actSubView === "editor" ? (
+                  <>
+                    <section className="v3-surface-card">
+                      <div className="v3-card-head">
+                        <div>
+                          <h2>{editingActivityId ? "编辑官方训练营 / 共创营" : "发布星光计划官方活动（训练营 / 共创营）"}</h2>
+                          <p>配置活动基础日程、公众号级图文介绍与自定义报名问卷，发布后直接开放学生报名。</p>
+                        </div>
+                        <div style={{ display: "flex", gap: "8px" }}>
+                          {editingActivityId && (
+                            <button type="button" className="v3-btn v3-btn-secondary" onClick={() => { setEditingActivityId(""); setATitle(""); setASummary(""); setABlocks([]); }}>
+                              取消编辑
+                            </button>
+                          )}
+                          <button type="button" className="v3-btn v3-btn-primary" disabled={publishingAct} onClick={handlePublishOfficialActivity}>
+                            {publishingAct ? "正在发布…" : editingActivityId ? "保存活动修改" : "正式发布活动"}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr 1fr", gap: "12px" }}>
+                        <label className="v3-field">
+                          <span>活动名称 *</span>
+                          <input value={aTitle} onChange={(e) => setATitle(e.target.value)} placeholder="如：星光计划 2026 青年产品创新训练营（第一期）" />
+                        </label>
+                        <label className="v3-field">
+                          <span>活动类型</span>
+                          <select value={aCategory} onChange={(e) => setACategory(e.target.value)}>
+                            {campCategories.map((c) => <option key={c} value={c}>{c}</option>)}
+                          </select>
+                        </label>
+                        <label className="v3-field">
+                          <span>举办 / 截止日期 *</span>
+                          <input type="date" value={aDate} onChange={(e) => setADate(e.target.value)} />
+                        </label>
+                      </div>
+
+                      <div style={{ display: "grid", gridTemplateColumns: "1.4fr 0.7fr 1.5fr", gap: "12px" }}>
+                        <label className="v3-field">
+                          <span>举办城市与地点 *</span>
+                          <input value={aPlace} onChange={(e) => setAPlace(e.target.value)} />
+                        </label>
+                        <label className="v3-field">
+                          <span>招募名额上限</span>
+                          <input type="number" min={1} value={aCapacity} onChange={(e) => setACapacity(e.target.value)} />
+                        </label>
+                        <label className="v3-field">
+                          <span>活动海报封面</span>
+                          <div style={{ display: "flex", gap: "6px" }}>
+                            <input value={aCover} onChange={(e) => setACover(e.target.value)} style={{ flex: 1 }} />
+                            <label className="v3-btn v3-btn-secondary v3-btn-sm" style={{ height: "35px", cursor: "pointer" }}>
+                              上传
+                              <input
+                                hidden
+                                type="file"
+                                accept="image/jpeg,image/png,image/webp"
+                                onChange={async (e) => {
+                                  const f = e.target.files?.[0];
+                                  if (!f) return;
+                                  const r = await uploadMedia(f, "media");
+                                  if (r?.url) setACover(r.url);
+                                }}
+                              />
+                            </label>
+                          </div>
+                        </label>
+                      </div>
+
+                      <label className="v3-field">
+                        <span>活动核心摘要 *</span>
+                        <textarea rows={2} value={aSummary} onChange={(e) => setASummary(e.target.value)} placeholder="简述训练营/共创营背景、共创导师与结营官方认证收获…" />
+                      </label>
+                    </section>
+
+                    <WeChatArticleEditor
+                      title={aTitle}
+                      summary={aSummary}
+                      cover={aCover}
+                      publisher="星光计划"
+                      category={aCategory}
+                      dateText={aDate}
+                      placeText={aPlace}
+                      blocks={aBlocks}
+                      onChange={setABlocks}
+                      upload={uploadMedia}
+                    />
+
+                    <section className="v3-surface-card">
+                      <h3>自定义学生报名表与课题挑战配置</h3>
+                      <RegistrationFormEditor value={aFields} onChange={setAFields} />
+                      <ChallengeEditor value={aChallenge} onChange={setAChallenge} />
+                    </section>
+                  </>
+                ) : (
+                  <section className="v3-surface-card">
+                    <div className="v3-card-head">
+                      <div>
+                        <h3>官方训练营 / 共创营报名名单与完结认证</h3>
+                        <p>审核学员报名资格；活动结束后点击「✦ 活动完结 · 批量授予参营学员官方画像」，自动为已通过学员点亮星光计划官方认证画像。</p>
+                      </div>
+                      <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                        <button type="button" className="v3-btn v3-btn-teal-outline" onClick={completeOfficialActivityBatch}>
+                          ✦ 活动完结 · 批量授予已通过学员官方画像
+                        </button>
+                        <button type="button" className="v3-btn v3-btn-secondary" onClick={exportOfficialRegCsv}>
+                          导出报名 CSV
+                        </button>
+                      </div>
+                    </div>
+
+                    <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
+                      <span style={{ fontSize: "13px", color: "#557078" }}>按活动筛选：</span>
+                      <select
+                        value={regActivityFilter}
+                        onChange={(e) => setRegActivityFilter(e.target.value)}
+                        style={{ height: "34px", padding: "0 10px", borderRadius: "6px", border: "1px solid #c6d5d9" }}
+                      >
+                        <option value="all">全部官方活动</option>
+                        {records
+                          .filter((r) => r.kind === "activity" && String(r.ownerId || "").startsWith("ja:"))
+                          .map((r) => (
+                            <option key={r.id} value={r.id}>{String(r.payload.title || r.id)}</option>
+                          ))}
+                      </select>
+                    </div>
+
+                    <div className="v3-table-wrap">
+                      <table className="v3-table">
+                        <thead>
+                          <tr>
+                            <th>活动名称</th>
+                            <th>学员姓名</th>
+                            <th>院校与联系方式</th>
+                            <th>审核状态</th>
+                            <th>官方画像认证</th>
+                            <th>操作</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {officialRegistrations.map((reg) => (
+                            <tr key={reg.id}>
+                              <td><strong>{reg.activityTitle}</strong></td>
+                              <td>{reg.answers.name || "同学"}</td>
+                              <td>{[reg.answers.school, reg.answers.email, reg.answers.phone].filter(Boolean).join(" · ")}</td>
+                              <td>
+                                {reg.status === "approved" ? (
+                                  <span className="v3-badge v3-badge-official">报名已通过</span>
+                                ) : reg.status === "rejected" ? (
+                                  <span className="v3-badge v3-badge-danger">已退回</span>
+                                ) : (
+                                  <span className="v3-badge v3-badge-warn">待审核</span>
+                                )}
+                              </td>
+                              <td>
+                                {reg.attendanceStatus === "completed" ? (
+                                  <span className="v3-badge v3-badge-official">✦ 已签发官方画像</span>
+                                ) : (
+                                  <span style={{ fontSize: "12px", color: "#738b94" }}>待活动完结</span>
+                                )}
+                              </td>
+                              <td>
+                                {reg.status === "pending" && (
+                                  <div style={{ display: "flex", gap: "6px" }}>
+                                    <button type="button" className="v3-btn v3-btn-primary v3-btn-sm" onClick={() => reviewOfficialRegistration(reg.id, "approved")}>通过</button>
+                                    <button type="button" className="v3-btn v3-btn-secondary v3-btn-sm" onClick={() => reviewOfficialRegistration(reg.id, "rejected")}>退回</button>
+                                  </div>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                          {!officialRegistrations.length && (
+                            <tr><td colSpan={6} style={{ textAlign: "center", padding: "24px", color: "#738b94" }}>暂无官方活动报名记录</td></tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </section>
+                )}
+              </div>
+            )}
+
+            {/* ==================== 3. 审核企业 (Unified Enterprise Review Desk) ==================== */}
+            {tab === "review" && (
+              <div style={{ display: "grid", gap: "18px" }}>
+                <section className="v3-surface-card">
+                  <div className="v3-card-head">
+                    <div>
+                      <h2>企业资质与全品类内容审核中心（待处理 {totalPendingCount}）</h2>
+                      <p>统一审核入驻企业的主体资质，以及企业提交的实习职位、成长内容和活动，审核通过后方可在官网与学生端展示。</p>
+                    </div>
+                  </div>
+
+                  <div className="v3-pill-row">
+                    <button type="button" className={`v3-pill ${reviewFilter === "all" ? "is-active" : ""}`} onClick={() => setReviewFilter("all")}>
+                      全部待审 ({totalPendingCount})
+                    </button>
+                    <button type="button" className={`v3-pill ${reviewFilter === "org" ? "is-active" : ""}`} onClick={() => setReviewFilter("org")}>
+                      企业主体资质 ({pendingOrgs.length})
+                    </button>
+                    <button type="button" className={`v3-pill ${reviewFilter === "job" ? "is-active" : ""}`} onClick={() => setReviewFilter("job")}>
+                      企业实习职位 ({pendingEnterpriseRecords.filter((r) => r.kind === "job").length})
+                    </button>
+                    <button type="button" className={`v3-pill ${reviewFilter === "content" ? "is-active" : ""}`} onClick={() => setReviewFilter("content")}>
+                      企业发布内容 ({pendingEnterpriseRecords.filter((r) => r.kind === "content").length})
+                    </button>
+                    <button type="button" className={`v3-pill ${reviewFilter === "activity" ? "is-active" : ""}`} onClick={() => setReviewFilter("activity")}>
+                      企业发布活动 ({pendingEnterpriseRecords.filter((r) => r.kind === "activity").length})
+                    </button>
+                  </div>
+
+                  {/* Pending Organizations */}
+                  {(reviewFilter === "all" || reviewFilter === "org") && pendingOrgs.length > 0 && (
+                    <div style={{ display: "grid", gap: "10px" }}>
+                      <h4 style={{ margin: "6px 0 0", fontSize: "14px", color: "#285f74" }}>待审核企业主体认证</h4>
+                      <div className="v3-table-wrap">
+                        <table className="v3-table">
+                          <thead>
+                            <tr>
+                              <th>企业名称</th>
+                              <th>统一社会信用代码</th>
+                              <th>行业与城市</th>
+                              <th>内部联系人</th>
+                              <th>操作</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {pendingOrgs.map((org) => (
+                              <tr key={org.id}>
+                                <td><strong>{org.name}</strong></td>
+                                <td>{org.creditCode || "未填"}</td>
+                                <td>{[org.profile?.industry, org.profile?.city].filter(Boolean).join(" · ") || "待查"}</td>
+                                <td>{[org.profile?.contactName, org.profile?.contactEmail, org.profile?.contactPhone].filter(Boolean).join(" / ") || "—"}</td>
+                                <td>
+                                  <button type="button" className="v3-btn v3-btn-primary v3-btn-sm" onClick={() => { setSelectedReviewOrg(org); setRejectReason(""); }}>
+                                    核验并审核
+                                  </button>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Pending Enterprise Jobs / Content / Activities */}
+                  {reviewFilter !== "org" && (
+                    <div style={{ display: "grid", gap: "10px" }}>
+                      <h4 style={{ margin: "6px 0 0", fontSize: "14px", color: "#285f74" }}>待审核企业发布（实习 / 内容 / 活动）</h4>
+                      <div className="v3-table-wrap">
+                        <table className="v3-table">
+                          <thead>
+                            <tr>
+                              <th>类别</th>
+                              <th>标题</th>
+                              <th>提交企业</th>
+                              <th>更新时间</th>
+                              <th>操作</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {pendingEnterpriseRecords
+                              .filter((r) => reviewFilter === "all" || r.kind === reviewFilter)
+                              .map((rec) => (
+                                <tr key={rec.id}>
+                                  <td>
+                                    <span className="v3-badge v3-badge-warn">
+                                      {rec.kind === "job" ? "企业实习" : rec.kind === "activity" ? "企业活动" : "企业内容"}
+                                    </span>
+                                  </td>
+                                  <td><strong>{String(rec.payload.title || "未命名提交")}</strong></td>
+                                  <td>{String(rec.payload.company || rec.payload.publisher || "入驻企业")}</td>
+                                  <td>{new Date(rec.updatedAt).toLocaleString("zh-CN")}</td>
+                                  <td>
+                                    <button type="button" className="v3-btn v3-btn-primary v3-btn-sm" onClick={() => { setSelectedReviewRecord(rec); setRejectReason(""); }}>
+                                      预览并审核
+                                    </button>
+                                  </td>
+                                </tr>
+                              ))}
+                            {pendingEnterpriseRecords.filter((r) => reviewFilter === "all" || r.kind === reviewFilter).length === 0 && (
+                              <tr><td colSpan={5} style={{ textAlign: "center", padding: "28px", color: "#738b94" }}>当前队列已全部清空，暂无待审条目</td></tr>
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                </section>
+              </div>
+            )}
+
+            {/* ==================== 4. 数据看板 (Analytics Dashboard) ==================== */}
+            {tab === "dashboard" && <AnalyticsDashboardPanel />}
+
+            {/* ==================== 5. 运营操作 (Sorting/Delete + Students/Portraits) ==================== */}
+            {tab === "operations" && (
+              <OperationsAndPortraitPanel
+                records={records}
+                onReloadAdmin={loadAdminData}
+                onEditOfficialRecord={startEditOfficialRecord}
+                flash={flash}
+              />
+            )}
+
+            {/* ==================== 6. [TECH OWNER ONLY] 密钥管理与审核授权 ==================== */}
+            {isTechPortal && tab === "keys" && (
+              <div style={{ display: "grid", gap: "18px" }}>
+                <section className="v3-surface-card">
+                  <div className="v3-card-head">
+                    <div>
+                      <h2>密钥管理 · 签发与吊销专业审核端密钥（最高技术端独有）</h2>
+                      <p>你的最高技术密钥（STARPLAN-OWNER- / STARPLAN-TECH-）拥有平台最高控制权；在此为专业审核人员独立签发以 STARPLAN-REVIEW- 开头的审核端密钥，随时可一键吊销。</p>
+                    </div>
+                  </div>
+
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "10px", alignItems: "center", padding: "14px 16px", background: "#f5f8f9", borderRadius: "8px", border: "1px solid #d7e2e5" }}>
+                    <input
+                      value={newKeyLabel}
+                      onChange={(e) => setNewKeyLabel(e.target.value)}
+                      placeholder="输入新审核密钥持有人或岗位备注（如：内容审核组-王老师）…"
+                      style={{ flex: 1, minWidth: "240px", height: "36px", padding: "0 12px", borderRadius: "6px", border: "1px solid #c6d5d9", background: "#fff" }}
+                    />
+                    <button type="button" className="v3-btn v3-btn-primary" disabled={keyBusy} onClick={issueReviewerKey}>
+                      {keyBusy ? "正在签发…" : "＋ 签发新的 STARPLAN-REVIEW- 审核密钥"}
+                    </button>
+                  </div>
+
+                  {newlyIssuedKey && (
+                    <div style={{ padding: "14px 16px", borderRadius: "8px", background: "#eef7f8", border: "1px solid #008b9c", display: "grid", gap: "8px" }}>
+                      <strong style={{ color: "#18303a", fontSize: "14px" }}>✦ 新审核端密钥已签发（明文仅展示一次，请立即复制保存发给审核人员）：</strong>
+                      <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
+                        <code style={{ padding: "8px 12px", background: "#ffffff", borderRadius: "6px", border: "1px solid #99d9df", fontSize: "13px", color: "#22404d", wordBreak: "break-all", flex: 1 }}>
+                          {newlyIssuedKey}
+                        </code>
+                        <button
+                          type="button"
+                          className="v3-btn v3-btn-primary v3-btn-sm"
+                          onClick={async () => {
+                            await navigator.clipboard.writeText(newlyIssuedKey);
+                            flash("已复制审核端密钥");
+                          }}
+                        >
+                          复制密钥
+                        </button>
+                      </div>
+                      <small style={{ color: "#4e6872" }}>审核端专属登录入口：{typeof window !== "undefined" ? `${window.location.origin}/review-login` : "https://star-plan.com/review-login"}</small>
+                    </div>
+                  )}
+
+                  <div className="v3-table-wrap">
+                    <table className="v3-table">
+                      <thead>
+                        <tr>
+                          <th>密钥角色层级</th>
+                          <th>持有人 / 备注</th>
+                          <th>密钥形式前缀</th>
+                          <th>当前状态</th>
+                          <th>最近活跃时间</th>
+                          <th>操作</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {keys.map((k) => {
+                          const isOwnerKey = (k.credential_role || "tech_owner") === "tech_owner";
+                          return (
+                            <tr key={k.id}>
+                              <td>
+                                {isOwnerKey ? (
+                                  <span className="v3-badge v3-badge-star-partner">✦ 最高技术负责人主密钥</span>
+                                ) : (
+                                  <span className="v3-badge v3-badge-official">专业审核端密钥</span>
+                                )}
+                              </td>
+                              <td><strong>{k.label}</strong></td>
+                              <td><code>{k.key_prefix}…</code></td>
+                              <td>
+                                {k.status === "active" ? (
+                                  <span className="v3-badge v3-badge-official">有效激活</span>
+                                ) : (
+                                  <span className="v3-badge v3-badge-danger">已吊销失效</span>
+                                )}
+                              </td>
+                              <td>{k.last_used_at ? new Date(k.last_used_at).toLocaleString("zh-CN") : "尚未使用"}</td>
+                              <td>
+                                {!isOwnerKey && k.status === "active" ? (
+                                  <button type="button" className="v3-btn v3-btn-danger v3-btn-sm" disabled={keyBusy} onClick={() => revokeKey(k.id, k.label)}>
+                                    吊销密钥并踢下线
+                                  </button>
+                                ) : isOwnerKey ? (
+                                  <span style={{ fontSize: "12px", color: "#738b94" }}>主密钥受系统保护</span>
+                                ) : (
+                                  "—"
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              </div>
+            )}
+
+            {/* ==================== 7. [TECH OWNER ONLY] 模块开关与系统运维 ==================== */}
+            {isTechPortal && tab === "system" && (
+              <div style={{ display: "grid", gap: "18px" }}>
+                <section className="v3-surface-card">
+                  <div className="v3-card-head">
+                    <div>
+                      <h2>全站模块开关控制中心（最高技术端独有）</h2>
+                      <p>无需修改代码或重启服务器，实时控制企业端各发布模块的开启或“敬请期待”状态。</p>
+                    </div>
+                  </div>
+                  <div style={{ display: "grid", gap: "10px" }}>
+                    {([
+                      ["enterprise_content_enabled", "企业端 · 发布成长内容模块", "关闭后企业端无法提交新文章/视频"],
+                      ["enterprise_job_enabled", "企业端 · 发布企业实习模块", "关闭后企业端暂停新增实习职位"],
+                      ["enterprise_activity_enabled", "企业端 · 发布成长活动模块", "关闭后企业端「发布活动」菜单自动显示“功能筹备中 · 敬请期待”"],
+                    ] as const).map(([key, title, desc]) => {
+                      const enabled = settings[key] !== "false";
+                      return (
+                        <div key={key} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "16px", padding: "14px 16px", borderRadius: "8px", border: "1px solid #d7e2e5", background: "#f9fbfb" }}>
+                          <div>
+                            <strong style={{ display: "block", fontSize: "14px", color: "#18303a" }}>{title}</strong>
+                            <small style={{ color: "#557078", fontSize: "12px" }}>{desc}</small>
+                          </div>
+                          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                            <span className={`v3-badge ${enabled ? "v3-badge-official" : "v3-badge-warn"}`}>
+                              {enabled ? "已正式开放" : "已设为敬请期待"}
+                            </span>
+                            <button type="button" className="v3-btn v3-btn-secondary v3-btn-sm" onClick={() => toggleModuleSetting(key, enabled ? "true" : "false")}>
+                              {enabled ? "切换为敬请期待" : "立即开放启用"}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+
+                <section className="v3-surface-card">
+                  <div className="v3-card-head">
+                    <div>
+                      <h2>SQLite 存储健康与全量底表导出（最高技术端独有）</h2>
+                      <p>审核端仅能导出业务活动报名名单；仅最高技术负责人可查看运行时存储指标并导出全站底表。</p>
+                    </div>
+                  </div>
+                  {systemHealth && (
+                    <div className="v3-kpi-grid">
+                      <article className="v3-kpi-card"><small>当前活跃登录会话</small><b>{systemHealth.activeSessions}</b><span>跨四端在线令牌</span></article>
+                      <article className="v3-kpi-card"><small>注册用户账号总数</small><b>{systemHealth.totalUsers}</b><span>users 表记录</span></article>
+                      <article className="v3-kpi-card"><small>企业组织主体记录</small><b>{systemHealth.totalOrganizations}</b><span>organizations 表</span></article>
+                      <article className="v3-kpi-card"><small>托管媒体与私有简历</small><b>{systemHealth.mediaFiles}</b><span>共 {(Number(systemHealth.mediaBytes || 0) / 1024 / 1024).toFixed(2)} MB</span></article>
+                    </div>
+                  )}
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
+                    <button type="button" className="v3-btn v3-btn-secondary" onClick={() => exportFullTableCsv("users")}>导出全量用户底表 CSV</button>
+                    <button type="button" className="v3-btn v3-btn-secondary" onClick={() => exportFullTableCsv("organizations")}>导出全量企业资质表 CSV</button>
+                    <button type="button" className="v3-btn v3-btn-secondary" onClick={() => exportFullTableCsv("records")}>导出全量发布内容表 CSV</button>
+                    <button type="button" className="v3-btn v3-btn-secondary" onClick={() => exportFullTableCsv("registrations")}>导出全站报名总表 CSV</button>
+                    <button type="button" className="v3-btn v3-btn-primary" onClick={() => exportFullTableCsv("audit_logs")}>导出安全审计全量日志 CSV</button>
+                  </div>
+                </section>
+              </div>
+            )}
+
+            {/* ==================== 8. [TECH OWNER ONLY] 账号风控与安全审计 ==================== */}
+            {isTechPortal && tab === "security" && (
+              <div style={{ display: "grid", gap: "18px" }}>
+                <section className="v3-surface-card">
+                  <div className="v3-card-head">
+                    <div>
+                      <h2>全站账号风控与企业资质强制撤销（最高技术端独有）</h2>
+                      <p>可一键冻结违规学生或企业账号（即时踢下线其所有登录会话），或强制撤销已通过认证的企业资质。</p>
+                    </div>
+                    <input
+                      value={userSearch}
+                      onChange={(e) => setUserSearch(e.target.value)}
+                      placeholder="搜索账号邮箱或姓名…"
+                      style={{ height: "34px", padding: "0 12px", borderRadius: "6px", border: "1px solid #c6d5d9", minWidth: "220px" }}
+                    />
+                  </div>
+                  <div className="v3-table-wrap">
+                    <table className="v3-table">
+                      <thead>
+                        <tr>
+                          <th>名称</th>
+                          <th>邮箱</th>
+                          <th>角色</th>
+                          <th>状态</th>
+                          <th>风控操作</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {users
+                          .filter((u) => !userSearch.trim() || `${u.name}${u.email}`.toLowerCase().includes(userSearch.trim().toLowerCase()))
+                          .slice(0, 40)
+                          .map((u) => {
+                            const matchedOrg = u.role === "enterprise" ? organizations.find((o) => o.ownerId === u.id) : null;
+                            return (
+                              <tr key={u.id}>
+                                <td><strong>{u.name}</strong></td>
+                                <td>{u.email}</td>
+                                <td>{u.role === "enterprise" ? "企业" : "学生"}</td>
+                                <td>
+                                  {u.status === "suspended" ? (
+                                    <span className="v3-badge v3-badge-danger">已冻结封禁</span>
+                                  ) : (
+                                    <span className="v3-badge v3-badge-official">正常</span>
+                                  )}
+                                  {matchedOrg?.verificationStatus === "verified" && (
+                                    <span className="v3-badge v3-badge-neutral" style={{ marginLeft: "6px" }}>已认证主体</span>
+                                  )}
+                                </td>
+                                <td>
+                                  <div style={{ display: "flex", gap: "6px" }}>
+                                    <button
+                                      type="button"
+                                      className={`v3-btn v3-btn-sm ${u.status === "suspended" ? "v3-btn-primary" : "v3-btn-danger"}`}
+                                      onClick={() => toggleAccountFreeze(u)}
+                                    >
+                                      {u.status === "suspended" ? "解封恢复" : "冻结账号"}
+                                    </button>
+                                    {matchedOrg?.verificationStatus === "verified" && (
+                                      <button type="button" className="v3-btn v3-btn-secondary v3-btn-sm" onClick={() => forceRevokeOrg(matchedOrg)}>
+                                        强制撤销认证
+                                      </button>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+
+                <section className="v3-surface-card">
+                  <h3>诚信治理黑名单备案</h3>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 2fr auto", gap: "10px" }}>
+                    <input value={blTitle} onChange={(e) => setBlTitle(e.target.value)} placeholder="违规主体名称或标识" style={{ height: "36px", padding: "0 10px", borderRadius: "6px", border: "1px solid #c6d5d9" }} />
+                    <input value={blSummary} onChange={(e) => setBlSummary(e.target.value)} placeholder="失信/违规事由与处置记录说明" style={{ height: "36px", padding: "0 10px", borderRadius: "6px", border: "1px solid #c6d5d9" }} />
+                    <button type="button" className="v3-btn v3-btn-secondary" onClick={addBlacklist}>记入黑名单</button>
+                  </div>
+                  {records.filter((r) => r.kind === "blacklist").length > 0 && (
+                    <div style={{ display: "grid", gap: "6px" }}>
+                      {records.filter((r) => r.kind === "blacklist").map((b) => (
+                        <div key={b.id} style={{ padding: "8px 12px", background: "#fef1ef", borderRadius: "6px", fontSize: "13px", color: "#22404d" }}>
+                          <strong>{String(b.payload.title)}</strong>：{String(b.payload.summary)}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+
+                <section className="v3-surface-card">
+                  <div className="v3-card-head">
+                    <div>
+                      <h2>不可篡改全局安全审计日志（最近 {logs.length} 条）</h2>
+                      <p>完整追踪审核密钥、企业、学生及技术负责人的每一次关键写操作。</p>
+                    </div>
+                    <input
+                      value={auditSearch}
+                      onChange={(e) => setAuditSearch(e.target.value)}
+                      placeholder="按操作人、动作或目标筛选…"
+                      style={{ height: "34px", padding: "0 12px", borderRadius: "6px", border: "1px solid #c6d5d9", minWidth: "220px" }}
+                    />
+                  </div>
+                  <div className="v3-table-wrap">
+                    <table className="v3-table">
+                      <thead>
+                        <tr>
+                          <th>序号</th>
+                          <th>执行身份 (Actor)</th>
+                          <th>审计动作</th>
+                          <th>目标类型</th>
+                          <th>目标 ID</th>
+                          <th>时间戳</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {logs
+                          .filter((l) => !auditSearch.trim() || `${l.actorId}${l.action}${l.targetType}${l.targetId}`.toLowerCase().includes(auditSearch.trim().toLowerCase()))
+                          .slice(0, 120)
+                          .map((l) => (
+                            <tr key={l.id}>
+                              <td>#{l.id}</td>
+                              <td><code>{l.actorId}</code></td>
+                              <td><strong>{l.action}</strong></td>
+                              <td>{l.targetType}</td>
+                              <td style={{ maxWidth: "220px", wordBreak: "break-all" }}>{l.targetId}</td>
+                              <td>{new Date(l.createdAt).toLocaleString("zh-CN")}</td>
+                            </tr>
+                          ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              </div>
+            )}
+          </PageTransition>
+        </main>
+      </div>
+
+      {/* Review Organization SidePanel */}
+      <SidePanel
+        open={Boolean(selectedReviewOrg)}
+        title={selectedReviewOrg ? `核验企业主体：${selectedReviewOrg.name}` : ""}
+        description="核验通过后，该企业将获得内容/实习/活动提交权限及查看学生人才库权限。"
+        onClose={() => setSelectedReviewOrg(null)}
+        footer={
+          selectedReviewOrg ? (
+            <div style={{ display: "flex", gap: "10px" }}>
+              <button type="button" className="v3-btn v3-btn-danger" disabled={reviewBusy} onClick={() => decideOrganization(selectedReviewOrg, "rejected")}>
+                退回补充材料
+              </button>
+              <button type="button" className="v3-btn v3-btn-primary" disabled={reviewBusy} onClick={() => decideOrganization(selectedReviewOrg, "approved")}>
+                ✓ 认证通过
+              </button>
+            </div>
+          ) : null
+        }
+      >
+        {selectedReviewOrg && (
+          <div style={{ display: "grid", gap: "14px", fontSize: "14px" }}>
+            <div className="v3-resume-kv">
+              <div><small>企业名称</small><strong>{selectedReviewOrg.name}</strong></div>
+              <div><small>统一社会信用代码</small><strong>{selectedReviewOrg.creditCode || "未提供"}</strong></div>
+              <div><small>行业与城市</small><strong>{[selectedReviewOrg.profile?.industry, selectedReviewOrg.profile?.city].filter(Boolean).join(" · ") || "—"}</strong></div>
+              <div><small>企业规模</small><strong>{String(selectedReviewOrg.profile?.companySize || "—")}</strong></div>
+              <div><small>内部联系人</small><strong>{String(selectedReviewOrg.profile?.contactName || "—")}</strong></div>
+              <div><small>内部联系邮箱 / 电话</small><strong>{[selectedReviewOrg.profile?.contactEmail, selectedReviewOrg.profile?.contactPhone].filter(Boolean).join(" / ") || "—"}</strong></div>
+            </div>
+            <div>
+              <small style={{ color: "#557078", fontWeight: 600 }}>企业简介</small>
+              <p style={{ margin: "6px 0 0", lineHeight: 1.65 }}>{String(selectedReviewOrg.profile?.intro || "企业尚未保存详细画像简介。")}</p>
+            </div>
+            <label className="v3-field">
+              <span>审核意见 / 退回原因（退回时必填）</span>
+              <textarea rows={3} value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} placeholder="如退回请说明需要补充的资质或联系信息…" />
+            </label>
+          </div>
+        )}
+      </SidePanel>
+
+      {/* Review Enterprise Publication (Job / Content / Activity) SidePanel */}
+      <SidePanel
+        open={Boolean(selectedReviewRecord)}
+        title={selectedReviewRecord ? `审核${selectedReviewRecord.kind === "job" ? "企业实习职位" : selectedReviewRecord.kind === "activity" ? "企业活动" : "企业内容"}` : ""}
+        description={selectedReviewRecord ? String(selectedReviewRecord.payload.company || selectedReviewRecord.payload.publisher || "合作企业") : ""}
+        onClose={() => setSelectedReviewRecord(null)}
+        footer={
+          selectedReviewRecord ? (
+            <div style={{ display: "flex", gap: "10px" }}>
+              <button type="button" className="v3-btn v3-btn-danger" disabled={reviewBusy} onClick={() => decideEnterpriseRecord(selectedReviewRecord, "rejected")}>
+                退回修改
+              </button>
+              <button type="button" className="v3-btn v3-btn-primary" disabled={reviewBusy} onClick={() => decideEnterpriseRecord(selectedReviewRecord, "approved")}>
+                ✓ 审核通过并上架展示
+              </button>
+            </div>
+          ) : null
+        }
+      >
+        {selectedReviewRecord && (
+          <div style={{ display: "grid", gap: "14px" }}>
+            <h2 style={{ margin: 0, fontSize: "20px", color: "#18303a" }}>{String(selectedReviewRecord.payload.title || "")}</h2>
+            <div className="v3-wechat-summary">{String(selectedReviewRecord.payload.summary || "")}</div>
+
+            {selectedReviewRecord.kind === "job" ? (
+              <div style={{ display: "grid", gap: "12px", fontSize: "13px" }}>
+                <div className="v3-resume-kv">
+                  <div><small>岗位类别</small><strong>{String(selectedReviewRecord.payload.jobCategory || "")}</strong></div>
+                  <div><small>城市与方式</small><strong>{String(selectedReviewRecord.payload.city || "长沙")} · {String(selectedReviewRecord.payload.mode || "线下")}</strong></div>
+                  <div><small>薪资待遇</small><strong>{String(selectedReviewRecord.payload.salary || "面议")}</strong></div>
+                  <div><small>HR 投递邮箱</small><strong>{String(selectedReviewRecord.payload.contactEmail || "")}</strong></div>
+                </div>
+                <div>
+                  <strong>岗位职责：</strong>
+                  <ul style={{ margin: "6px 0 0", paddingLeft: "18px" }}>
+                    {(Array.isArray(selectedReviewRecord.payload.responsibilities) ? selectedReviewRecord.payload.responsibilities : []).map((r) => <li key={String(r)}>{String(r)}</li>)}
+                  </ul>
+                </div>
+                <div>
+                  <strong>能力要求：</strong>
+                  <ul style={{ margin: "6px 0 0", paddingLeft: "18px" }}>
+                    {(Array.isArray(selectedReviewRecord.payload.requirements) ? selectedReviewRecord.payload.requirements : []).map((r) => <li key={String(r)}>{String(r)}</li>)}
+                  </ul>
+                </div>
+              </div>
+            ) : (
+              <>
+                {Boolean(selectedReviewRecord.payload.cover) && (
+                  <img src={String(selectedReviewRecord.payload.cover)} alt="" style={{ width: "100%", borderRadius: "8px", maxHeight: "240px", objectFit: "cover" }} />
+                )}
+                <PublicRichContent blocks={Array.isArray(selectedReviewRecord.payload.bodyBlocks) ? (selectedReviewRecord.payload.bodyBlocks as RichBlock[]) : []} />
+              </>
+            )}
+
+            <label className="v3-field">
+              <span>审核备注 / 退回修改意见（退回时必填）</span>
+              <textarea rows={3} value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} placeholder="如退回请明确指出需要修改的段落、邮箱或封面问题…" />
+            </label>
+          </div>
+        )}
+      </SidePanel>
     </div>
   );
-}
-
-function PublicationManagement({ items, onOpen }: { items: RecordItem[]; onOpen: (id: string) => void }) {
-  const [kind, setKind] = useState("all");
-  const [state, setState] = useState("all");
-  const [query, setQuery] = useState("");
-  const visible = items.filter(item => (kind === "all" || kind === item.kind) && (state === "all" || state === item.payload.reviewStatus) && `${item.payload.title || ""} ${publisherOf(item)}`.toLowerCase().includes(query.trim().toLowerCase()));
-  return <section>
-    <div className="review-filterbar">
-      <label>搜索<input value={query} onChange={event => setQuery(event.target.value)} placeholder="标题或发布方" /></label>
-      <label>栏目<select value={kind} onChange={event => setKind(event.target.value)}><option value="all">全部栏目</option><option value="job">实习项目机会</option><option value="activity">成长活动</option><option value="content">成长内容</option></select></label>
-      <label>状态<select value={state} onChange={event => setState(event.target.value)}><option value="all">全部状态</option><option value="approved">已发布</option><option value="pending">待审核</option><option value="rejected">已退回</option><option value="draft">草稿</option></select></label>
-    </div>
-    <div className="admin-records records-view">{visible.map(item => <RecordCard key={item.id} item={item} onOpen={() => onOpen(item.id)} />)}{!visible.length && <p className="admin-empty">暂无符合条件的发布内容。</p>}</div>
-  </section>;
 }

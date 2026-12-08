@@ -1,2 +1,4 @@
-import CampusWorkbench from "./CampusWorkbench";
-export default function CampusPage() { return <CampusWorkbench />; }
+import { redirect } from "next/navigation";
+export default function RetiredCampusPage() {
+  redirect("/");
+}

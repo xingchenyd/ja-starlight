@@ -1,2 +1,4 @@
-import BusinessLogin from "../BusinessLogin";
-export default function Page() { return <BusinessLogin activate />; }
+import { redirect } from "next/navigation";
+export default function RetiredOperationsActivatePage() {
+  redirect("/review-login");
+}

@@ -47,8 +47,7 @@ test("public detail actions use canonical student workspace routes", async () =>
 
 test("all public navigation returns to the first-class activity directory", async () => {
   for (const file of [
-    "../app/opportunities/page.tsx",
-    "../app/content/page.tsx",
+    "../app/components/PublicHeader.tsx",
     "../app/activities/[id]/ActivityDetailView.tsx",
     "../app/activities/[id]/DynamicActivityDetail.tsx",
   ]) {

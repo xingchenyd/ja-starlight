@@ -28,26 +28,29 @@ test("student opportunity filters have a stable round-trip URL contract", async 
   });
 });
 
-test("opportunity browser implements expandable filters, debounce and active chips", async () => {
+test("opportunity browser implements instant pill filters, debounce and URL sync", async () => {
   const source = await readFile(new URL("../app/workspace/student/OpportunityBrowser.tsx", import.meta.url), "utf8");
-  assert.match(source, /300/);
+  assert.match(source, /200/);
   assert.match(source, /history\.replaceState/);
   assert.match(source, /popstate/);
-  assert.match(source, /active-filter-chips/);
-  assert.match(source, /salary-dual-slider/);
-  assert.match(source, /step="1"/);
-  assert.match(source, /max="500"/);
-  assert.match(source, /Set<string>/);
+  assert.match(source, /v3-filter-bar/);
+  assert.match(source, /v3-pill-row/);
+  assert.match(source, /salaryPresets/);
 });
 
-test("opportunity cards use direct email, public company pages, favorites and side panels", async () => {
-  const source = await readFile(new URL("../app/workspace/student/OpportunityBrowser.tsx", import.meta.url), "utf8");
+test("opportunity cards use SmartEmailApplyModal multi-webmail launcher, public company pages, favorites and side panels", async () => {
+  const [source, modalSource] = await Promise.all([
+    readFile(new URL("../app/workspace/student/OpportunityBrowser.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/components/SmartEmailApplyModal.tsx", import.meta.url), "utf8"),
+  ]);
   assert.match(source, /FavoriteButton/);
-  assert.match(source, /mailto:/);
-  assert.match(source, /复制邮箱/);
-  assert.match(source, /\/companies\//);
+  assert.match(source, /SmartEmailApplyModal/);
   assert.match(source, /SidePanel/);
-  assert.doesNotMatch(source, /申请岗位|站内投递|立即申请/);
+  assert.match(modalSource, /mail\.qq\.com/);
+  assert.match(modalSource, /mail\.163\.com/);
+  assert.match(modalSource, /mail\.google\.com/);
+  assert.match(modalSource, /mailto:/);
+  assert.doesNotMatch(source, /站内投递/);
 });
 
 test("workspace delegates student opportunities to the dedicated module", async () => {

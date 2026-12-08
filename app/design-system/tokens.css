@@ -1,42 +1,65 @@
 :root {
   color-scheme: light;
-  --ja-deep: #24404d;
-  --ja-deep-strong: #173944;
-  --ja-aqua: #00b7c3;
-  --ja-teal: #078b9b;
+  /* Official JA 2026 16-Color Brand Palette */
+  --ja-blue-black: #22404d;
+  --ja-boundless-blue: #285f74;
+  --ja-adaptable-azure: #28708b;
+  --ja-transforming-teal: #008b9c;
+  --ja-resilient-turquoise: #00a0af;
+  --ja-enterprise-aqua: #00c0ca;
+  --ja-startup-jade: #46b17b;
+  --ja-global-green: #009424;
+  --ja-sustainable-forest: #00763d;
+  --ja-leadership-lime: #8fc440;
+  --ja-gritty-green: #bbd153;
+  --ja-empowered-yellow: #e3e24f;
+  --ja-possibility-pearl: #eef3f4;
+  --ja-optimistic-ice: #c2edf0;
+  --ja-sky-blue: #99d9df;
+  --ja-confident-cream: #f3f2b3;
+  --ja-real-red: #f65f4e;
+
+  /* Backward-compatible semantic aliases */
+  --ja-deep: #22404d;
+  --ja-deep-strong: #162c36;
+  --ja-night: #09151b;
+  --ja-night-elevated: #10232d;
+  --ja-night-card: #152d39;
+  --ja-aqua: #00c0ca;
+  --ja-teal: #008b9c;
   --ja-ice: #c2edf0;
-  --ja-ice-soft: #eaf8f8;
-  --ja-green: #8ac53f;
-  --ja-yellow: #e9e63f;
+  --ja-ice-soft: #eef7f8;
+  --ja-green: #46b17b;
+  --ja-yellow: #e3e24f;
   --ja-pearl: #eef3f4;
   --ja-cream: #f3f2b3;
   --ja-danger: #f65f4e;
 
-  --text-primary: var(--ja-deep-strong);
-  --text-secondary: #557078;
-  --text-tertiary: #748a90;
-  --surface-page: #f4f8f7;
+  --text-primary: #18303a;
+  --text-secondary: #4e6872;
+  --text-tertiary: #738b94;
+  --surface-page: #f3f6f7;
   --surface-raised: #ffffff;
-  --surface-muted: #edf5f4;
-  --border-subtle: #cfdddd;
-  --border-strong: #9ebabc;
+  --surface-muted: #eef3f4;
+  --border-subtle: #d7e2e5;
+  --border-strong: #b4c7cd;
 
-  --radius-control: 12px;
-  --radius-card: 18px;
-  --radius-panel: 24px;
-  --shadow-card: 0 12px 34px rgba(36, 64, 77, 0.08);
-  --shadow-panel: 0 28px 72px rgba(23, 57, 68, 0.18);
-  --focus-ring: 0 0 0 3px rgba(0, 183, 195, 0.28);
+  /* Enterprise Standardized Geometry (Crisp, non-cartoonish) */
+  --radius-control: 6px;
+  --radius-card: 10px;
+  --radius-panel: 12px;
+  --shadow-card: 0 1px 3px rgba(34, 64, 77, 0.06), 0 1px 2px rgba(34, 64, 77, 0.04);
+  --shadow-panel: 0 16px 40px rgba(15, 36, 45, 0.16);
+  --focus-ring: 0 0 0 3px rgba(0, 139, 156, 0.22);
 }
 
 ::selection {
-  color: var(--ja-deep-strong);
-  background: color-mix(in srgb, var(--ja-yellow) 68%, white);
+  color: #ffffff;
+  background: var(--ja-transforming-teal);
 }
 
 :where(button, a, input, select, textarea, [tabindex]):focus-visible {
-  outline: 2px solid var(--ja-aqua);
-  outline-offset: 3px;
+  outline: 2px solid var(--ja-transforming-teal);
+  outline-offset: 2px;
   box-shadow: var(--focus-ring);
 }
-

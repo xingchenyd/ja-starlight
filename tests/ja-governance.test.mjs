@@ -14,18 +14,19 @@ test("registration ownership distinguishes JA and enterprise publishers", async 
   assert.equal(governance.canReviewRegistration("enterprise", "enterprise-1", "ja:seed"), false);
 });
 
-test("JA console exposes a dedicated registration operations module", async () => {
-  const [routes, consoleSource] = await Promise.all([
+test("JA and Review consoles expose dedicated camp publishing, registration governance and official portrait certification", async () => {
+  const [routes, reviewRoutes, consoleSource] = await Promise.all([
     import("../lib/ui/ja-routes.ts"),
+    import("../lib/ui/review-routes.ts"),
     readFile(new URL("../app/ja-console/JAConsole.tsx", import.meta.url), "utf8"),
   ]);
 
-  assert.equal(routes.jaConsolePath("registrations"), "/ja-console/registrations");
-  assert.match(consoleSource, /星光计划活动报名/);
-  assert.match(consoleSource, /function JARegistrationDesk/);
-  assert.match(consoleSource, /导出筛选结果/);
-  assert.match(consoleSource, /批量通过/);
-  assert.match(consoleSource, /批量退回/);
+  assert.equal(routes.jaConsolePath("registrations"), "/ja-console/publish-activities");
+  assert.equal(reviewRoutes.reviewConsolePath("publish-activities"), "/review-console/publish-activities");
+  assert.match(consoleSource, /训练营\/共创营/);
+  assert.match(consoleSource, /complete-activity/);
+  assert.match(consoleSource, /text\/csv;charset=utf-8/);
+  assert.match(consoleSource, /reviewOfficialRegistration/);
   assert.match(consoleSource, /<SidePanel/);
 });
 

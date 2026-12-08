@@ -28,14 +28,16 @@ test("growth timeline merges certified and manual experience with safe controls"
   assert.match(source, /evidenceUrl/);
 });
 
-test("student profile uses a fixed identity rail and private API timeline", async () => {
+test("student profile uses V3 dual-column online resume + 5-field portraits and timed share link", async () => {
   const [profile, workspace] = await Promise.all([
     read("../app/workspace/student/StudentProfile.tsx"),
     read("../app/workspace/PlatformApp.tsx"),
   ]);
-  assert.match(profile, /fixed-profile-rail/);
-  assert.match(profile, /GrowthTimeline/);
+  assert.match(profile, /v3-profile-dual/);
+  assert.match(profile, /在线简历/);
   assert.match(profile, /ResumePanel/);
+  assert.match(profile, /StudentSharePanel/);
+  assert.match(profile, /星光伙伴/);
   assert.match(workspace, /from "\.\/student\/StudentProfile"/);
   assert.match(workspace, /privateData\.experiences/);
 });

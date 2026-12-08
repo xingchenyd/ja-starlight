@@ -9,15 +9,16 @@ const declarations = (css, selector) => {
   return css.slice(start + selector.length + 1, css.indexOf("}", start));
 };
 
-test("homepage search retains its linked label and visible field", async () => {
-  const [page, css] = await Promise.all([
+test("homepage dark hero video scrim and live filter bar render standardized controls", async () => {
+  const [page, sections, css] = await Promise.all([
     readFile(new URL("../app/home-design/StudioHome.tsx", import.meta.url), "utf8"),
-    readFile(new URL("../app/studio-home.css", import.meta.url), "utf8").then(compact),
+    readFile(new URL("../app/HomeSections.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/enterprise-v3.css", import.meta.url), "utf8").then(compact),
   ]);
 
-  assert.match(page, /<label htmlFor="home-query">寻找机会<\/label>/);
-  assert.match(page, /<input id="home-query" name="q"/);
-  assert.match(declarations(css, ".studio-home .studio-search input"), /border:1px solid/);
+  assert.match(page, /className="v3-hero-video"/);
+  assert.match(sections, /className="v3-search-box"/);
+  assert.match(css, /\.v3-btn\{[^}]*border-radius:6px/);
 });
 
 test("learning card metadata overrides the global dark footer treatment", async () => {

@@ -1,5 +1,13 @@
 import { hashOpaqueToken, hashPassword, randomCode, randomToken, validateEmail, validatePassword, verifyPassword, type PasswordCredential } from "./crypto";
-import { cookieForRole, expiredCookie, sessionDurationSeconds, type AuthRole } from "./policy";
+import {
+  REVIEW_KEY_PREFIX,
+  cookieForRole,
+  expiredCookie,
+  isReviewerKeyFormat,
+  sessionCookieNameForRole,
+  sessionDurationSeconds,
+  type AuthRole,
+} from "./policy";
 import { clientAddress, getCookie } from "./request";
 import { sendPasswordResetMail } from "./mail";
 
@@ -8,9 +16,18 @@ export type AuthDatabase = { prepare: (sql: string) => Statement };
 export type AuthConfig = {
   AUTH_PEPPER?: string; AUTH_TRUSTED_ORIGINS?: string; MAIL_PROVIDER?: string; RESEND_API_KEY?: string; MAIL_FROM?: string; MAIL_REPLY_TO?: string;
   TENCENT_SES_REGION?: string; TENCENT_SES_SECRET_ID?: string; TENCENT_SES_SECRET_KEY?: string; TENCENT_SES_TEMPLATE_ID?: string;
-  AUTH_SEED_STUDENT_PASSWORD?: string; AUTH_SEED_ENTERPRISE_PASSWORD?: string; AUTH_SEED_ADMIN_KEY?: string;
+  AUTH_SEED_STUDENT_PASSWORD?: string; AUTH_SEED_ENTERPRISE_PASSWORD?: string; AUTH_SEED_ADMIN_KEY?: string; AUTH_SEED_REVIEW_KEY?: string;
 };
-type User = { id: string; email: string; name: string; role: "student" | "enterprise" | "operator"; status: string };
+type User = {
+  id: string;
+  email: string;
+  name: string;
+  role: "student" | "enterprise" | "operator";
+  status: string;
+  avatar_url?: string;
+  is_star_partner?: number;
+  discoverable?: number;
+};
 const DUMMY_PASSWORD_SALT = "AAAAAAAAAAAAAAAAAAAAAA";
 
 export class AuthServiceError extends Error {
@@ -46,7 +63,7 @@ async function rateLimit(db: AuthDatabase, request: Request, scope: string, iden
   if (blockedUntil) throw new AuthServiceError("TOO_MANY_ATTEMPTS", "尝试次数过多，请稍后再试", 429);
 }
 
-async function createSession(db: AuthDatabase, config: AuthConfig, subjectType: "account" | "admin", subjectId: string, role: AuthRole, request: Request) {
+async function createSession(db: AuthDatabase, config: AuthConfig, subjectType: "account" | "admin" | "reviewer", subjectId: string, role: AuthRole, request: Request) {
   const token = randomToken();
   const tokenHash = await hashOpaqueToken(token, pepper(config));
   const expiresAt = new Date(Date.now() + sessionDurationSeconds(role) * 1000).toISOString();
@@ -59,7 +76,7 @@ export async function createAccount(db: AuthDatabase, config: AuthConfig, reques
   await rateLimit(db, request, "register", email);
   const existing = await db.prepare("SELECT id FROM users WHERE lower(email)=?").bind(email).first<{ id: string }>();
   if (existing) throw new AuthServiceError("EMAIL_ALREADY_REGISTERED", "该邮箱已注册，请直接登录或使用找回密码");
-  const id = crypto.randomUUID(), name = role === "enterprise" ? email.split("@")[0] : "星光同学";
+  const id = crypto.randomUUID(), name = String(body.name || "").trim().slice(0, 80) || (role === "enterprise" ? email.split("@")[0] : "星光同学");
   const credential = await hashPassword(password, pepper(config));
   await db.prepare("INSERT INTO users(id,email,name,role,status) VALUES(?,?,?,?, 'active')").bind(id, email, name, role).run();
   await db.prepare("INSERT INTO password_credentials(user_id,algorithm,version,iterations,salt,password_hash) VALUES(?,?,?,?,?,?)").bind(id, credential.algorithm, credential.version, credential.iterations, credential.salt, credential.hash).run();
@@ -76,6 +93,9 @@ export async function authenticateAccount(db: AuthDatabase, config: AuthConfig, 
   let passwordValid = false;
   if (row) passwordValid = await verifyPassword(password, pepper(config), credentialFrom(row));
   else await hashPassword(password, pepper(config), { iterations: 600_000, salt: DUMMY_PASSWORD_SALT });
+  if (row && row.status === "suspended" && passwordValid) {
+    throw new AuthServiceError("ACCOUNT_SUSPENDED", "该账号已被平台冻结，如有疑问请联系技术管理团队", 403);
+  }
   const valid = Boolean(row && row.role === role && row.status === "active" && passwordValid);
   if (!valid || !row) throw new AuthServiceError("INVALID_CREDENTIALS", "邮箱、密码或登录身份不正确", 401);
   await rateLimit(db, request, "login", email, true);
@@ -87,10 +107,24 @@ export async function getAccountActor(db: AuthDatabase, config: AuthConfig, requ
   const token = getCookie(request, "ja_account_session");
   if (!token) return null;
   const tokenHash = await hashOpaqueToken(token, pepper(config));
-  const actor = await db.prepare("SELECT u.id,u.email,u.name,u.role,u.status,s.id session_id,s.expires_at FROM auth_sessions s JOIN users u ON u.id=s.subject_id WHERE s.token_hash=? AND s.subject_type='account' AND s.revoked_at IS NULL").bind(tokenHash).first<User & { session_id: string; expires_at: string }>();
+  let actor: (User & { session_id: string; expires_at: string }) | null = null;
+  try {
+    actor = await db.prepare("SELECT u.id,u.email,u.name,u.role,u.status,COALESCE(u.avatar_url,'') avatar_url,COALESCE(u.is_star_partner,0) is_star_partner,COALESCE(u.discoverable,1) discoverable,s.id session_id,s.expires_at FROM auth_sessions s JOIN users u ON u.id=s.subject_id WHERE s.token_hash=? AND s.subject_type='account' AND s.revoked_at IS NULL").bind(tokenHash).first();
+  } catch {
+    actor = await db.prepare("SELECT u.id,u.email,u.name,u.role,u.status,s.id session_id,s.expires_at FROM auth_sessions s JOIN users u ON u.id=s.subject_id WHERE s.token_hash=? AND s.subject_type='account' AND s.revoked_at IS NULL").bind(tokenHash).first();
+  }
   if (!actor || actor.status !== "active" || Date.parse(actor.expires_at) <= Date.now()) return null;
   await db.prepare("UPDATE auth_sessions SET last_seen_at=CURRENT_TIMESTAMP WHERE id=?").bind(actor.session_id).run();
-  return { id: actor.id, email: actor.email, name: actor.name, role: actor.role, testMode: false } as const;
+  return {
+    id: actor.id,
+    email: actor.email,
+    name: actor.name,
+    role: actor.role,
+    avatarUrl: actor.avatar_url || "",
+    isStarPartner: Boolean(actor.is_star_partner),
+    discoverable: actor.discoverable === undefined ? true : Boolean(actor.discoverable),
+    testMode: false,
+  } as const;
 }
 
 export async function getAdminActor(db: AuthDatabase, config: AuthConfig, request: Request) {
@@ -102,11 +136,26 @@ export async function getAdminActor(db: AuthDatabase, config: AuthConfig, reques
   const owner = await db.prepare("SELECT credential_id FROM platform_owner WHERE id=1").first<{ credential_id: string }>();
   if (!owner || owner.credential_id !== actor.id) return null;
   await db.prepare("UPDATE auth_sessions SET last_seen_at=CURRENT_TIMESTAMP WHERE id=?").bind(actor.session_id).run();
-  return { id: `admin:${actor.id}`, email: "", name: actor.label, role: "admin", testMode: false } as const;
+  return { id: `admin:${actor.id}`, email: "", name: actor.label || "总体技术负责人", role: "admin", avatarUrl: "", isStarPartner: false, testMode: false } as const;
+}
+
+export async function getReviewerActor(db: AuthDatabase, config: AuthConfig, request: Request) {
+  const token = getCookie(request, "ja_review_session");
+  if (!token) return null;
+  const tokenHash = await hashOpaqueToken(token, pepper(config));
+  let actor: { id: string; label: string; credential_role?: string; session_id: string; expires_at: string } | null = null;
+  try {
+    actor = await db.prepare("SELECT c.id,c.label,COALESCE(c.credential_role,'tech_owner') credential_role,s.id session_id,s.expires_at FROM auth_sessions s JOIN admin_credentials c ON c.id=s.subject_id WHERE s.token_hash=? AND s.subject_type='reviewer' AND s.revoked_at IS NULL AND c.status='active'").bind(tokenHash).first();
+  } catch {
+    return null;
+  }
+  if (!actor || actor.credential_role !== "reviewer" || Date.parse(actor.expires_at) <= Date.now()) return null;
+  await db.prepare("UPDATE auth_sessions SET last_seen_at=CURRENT_TIMESTAMP WHERE id=?").bind(actor.session_id).run();
+  return { id: `reviewer:${actor.id}`, email: "", name: actor.label || "专业审核专员", role: "reviewer", avatarUrl: "", isStarPartner: false, testMode: false } as const;
 }
 
 export async function revokeSession(db: AuthDatabase, config: AuthConfig, request: Request, role: AuthRole) {
-  const name = role === "admin" ? "ja_admin_session" : "ja_account_session", token = getCookie(request, name);
+  const name = sessionCookieNameForRole(role), token = getCookie(request, name);
   if (token) await db.prepare("UPDATE auth_sessions SET revoked_at=CURRENT_TIMESTAMP WHERE token_hash=?").bind(await hashOpaqueToken(token, pepper(config))).run();
   return expiredCookie(role, secure(request));
 }
@@ -159,18 +208,68 @@ export async function completePasswordReset(db: AuthDatabase, config: AuthConfig
 
 export async function authenticateAdminKey(db: AuthDatabase, config: AuthConfig, request: Request, body: Record<string, unknown>) {
   const key = String(body.key || "").trim();
-  await rateLimit(db, request, "admin-login", key.slice(0, 24));
+  const scope = body.scope === "review" ? "review" : "tech";
+  await rateLimit(db, request, `${scope}-key-login`, key.slice(0, 24));
+
+  if (scope === "review") {
+    if (!isReviewerKeyFormat(key)) {
+      throw new AuthServiceError("INVALID_REVIEW_KEY_FORMAT", "审核端密钥须以 STARPLAN-REVIEW- 开头；最高技术密钥请前往技术管理入口登录", 401);
+    }
+    const secretHash = await hashOpaqueToken(key, pepper(config));
+    const credential = await db.prepare("SELECT id,label,status,COALESCE(credential_role,'tech_owner') credential_role FROM admin_credentials WHERE secret_hash=?").bind(secretHash).first<{ id: string; label: string; status: string; credential_role: string }>();
+    if (!credential || credential.credential_role !== "reviewer" || credential.status !== "active") {
+      throw new AuthServiceError("INVALID_REVIEW_KEY", "审核端密钥无效或已被技术负责人吊销", 401);
+    }
+    await db.prepare("UPDATE admin_credentials SET last_used_at=CURRENT_TIMESTAMP WHERE id=?").bind(credential.id).run();
+    await rateLimit(db, request, `${scope}-key-login`, key.slice(0, 24), true);
+    const session = await createSession(db, config, "reviewer", credential.id, "reviewer", request);
+    return { admin: { id: credential.id, label: credential.label, role: "reviewer" as const }, session };
+  }
+
+  if (key.startsWith(REVIEW_KEY_PREFIX)) {
+    throw new AuthServiceError("REVIEW_KEY_NOT_ALLOWED_FOR_TECH", "审核端密钥无权进入最高技术管理端，请前往 /review-login 登录审核端", 403);
+  }
   const secretHash = await hashOpaqueToken(key, pepper(config));
   const credential = await db.prepare("SELECT id,label,status FROM admin_credentials WHERE secret_hash=?").bind(secretHash).first<{ id: string; label: string; status: string }>();
   const owner = await db.prepare("SELECT credential_id FROM platform_owner WHERE id=1").first<{ credential_id: string }>();
-  if (!owner || credential?.id !== owner.credential_id) throw new AuthServiceError("INVALID_CREDENTIALS", "管理密钥无效", 401);
+  if (!owner || credential?.id !== owner.credential_id) throw new AuthServiceError("INVALID_CREDENTIALS", "最高技术管理密钥无效", 401);
   if (!credential || credential.status !== "active") throw new AuthServiceError("INVALID_ADMIN_KEY", "管理密钥无效或已停用", 401);
   await db.prepare("UPDATE admin_credentials SET last_used_at=CURRENT_TIMESTAMP WHERE id=?").bind(credential.id).run();
-  await rateLimit(db, request, "admin-login", key.slice(0, 24), true);
+  await rateLimit(db, request, `${scope}-key-login`, key.slice(0, 24), true);
   const session = await createSession(db, config, "admin", credential.id, "admin", request);
-  return { admin: { id: credential.id, label: credential.label }, session };
+  return { admin: { id: credential.id, label: credential.label, role: "admin" as const }, session };
+}
+
+export async function createReviewerKey(db: AuthDatabase, config: AuthConfig, labelInput: unknown, createdBy: string) {
+  const label = String(labelInput || "").trim().slice(0, 60) || "专业审核专员";
+  const rawKey = `${REVIEW_KEY_PREFIX}${randomToken()}`;
+  const secretHash = await hashOpaqueToken(rawKey, pepper(config));
+  const id = crypto.randomUUID();
+  await db
+    .prepare("INSERT INTO admin_credentials(id,label,key_prefix,secret_hash,status,created_by,credential_role) VALUES(?,?,?,?, 'active',?,'reviewer')")
+    .bind(id, label, rawKey.slice(0, 24), secretHash, createdBy)
+    .run();
+  return { id, label, key: rawKey, keyPrefix: rawKey.slice(0, 24), credentialRole: "reviewer" as const };
+}
+
+export async function revokeReviewerKey(db: AuthDatabase, keyId: string) {
+  const owner = await db.prepare("SELECT credential_id FROM platform_owner WHERE id=1").first<{ credential_id: string }>();
+  if (owner?.credential_id === keyId) {
+    throw new AuthServiceError("CANNOT_REVOKE_OWNER_KEY", "最高技术负责人主密钥受系统保护，不可在此直接吊销", 403);
+  }
+  const target = await db.prepare("SELECT id,COALESCE(credential_role,'tech_owner') credential_role FROM admin_credentials WHERE id=?").bind(keyId).first<{ id: string; credential_role: string }>();
+  if (!target || target.credential_role !== "reviewer") {
+    throw new AuthServiceError("REVIEW_KEY_NOT_FOUND", "未找到对应的审核端密钥", 404);
+  }
+  await db.prepare("UPDATE admin_credentials SET status='revoked',revoked_at=CURRENT_TIMESTAMP WHERE id=?").bind(keyId).run();
+  await db.prepare("UPDATE auth_sessions SET revoked_at=CURRENT_TIMESTAMP WHERE subject_type='reviewer' AND subject_id=? AND revoked_at IS NULL").bind(keyId).run();
+  return { revoked: true, id: keyId };
 }
 
 export async function listAdminKeys(db: AuthDatabase) {
-  return (await db.prepare("SELECT id,label,key_prefix,status,last_used_at,created_at,revoked_at FROM admin_credentials ORDER BY created_at DESC").all<Record<string, unknown>>()).results;
+  try {
+    return (await db.prepare("SELECT id,label,key_prefix,status,COALESCE(credential_role,'tech_owner') AS credential_role,last_used_at,created_at,revoked_at FROM admin_credentials ORDER BY CASE WHEN COALESCE(credential_role,'tech_owner')='tech_owner' THEN 0 ELSE 1 END, created_at DESC").all<Record<string, unknown>>()).results;
+  } catch {
+    return (await db.prepare("SELECT id,label,key_prefix,status,last_used_at,created_at,revoked_at FROM admin_credentials ORDER BY created_at DESC").all<Record<string, unknown>>()).results;
+  }
 }

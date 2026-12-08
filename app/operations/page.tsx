@@ -1,2 +1,4 @@
-import CampusWorkbench from "../campus/CampusWorkbench";
-export default function OperationsPage() { return <CampusWorkbench operations />; }
+import { redirect } from "next/navigation";
+export default function RetiredOperationsPage() {
+  redirect("/review-login");
+}

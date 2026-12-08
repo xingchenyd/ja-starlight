@@ -1,35 +1,26 @@
-# JA 星光计划
+# JA 星光计划（Star Plan V3）
 
-星光计划把湖南青年的岗位探索、活动实践和个人成长记录放在同一个平台。学生能发现岗位、参加活动、整理并分享成长成果。企业与校园团队能发布内容、管理报名和评审。平台运营负责主体核验、内容审核与权限授权。
+星光计划连接高校青年、合作企业与官方实践活动，在统一平台内提供深度成长内容、审核认证的企业实习机会、训练营/共创营报名，以及带「✦ 星光伙伴」与「✦ 星光计划官方认证」标识的学生专属五要素项目画像与限时公开链接。
 
 **正式官网**：[star-plan.com](https://star-plan.com/)
 
-**交接入口**：[阶段性交接清单](docs/handover-20261208.md) · [系统架构与实现](docs/architecture.md) · [自托管运维手册](docs/self-hosting-runbook.md)
+**架构与文档**：[V3 四端变革规格说明](specs/003-four-portal-overhaul/spec.md) · [系统架构与实现](docs/architecture.md) · [自托管运维手册](docs/self-hosting-runbook.md)
 
-## 官网实拍
+## 官网与四端架构
 
-截图于 2026 年 12 月 8 日从正式站采集。桌面截图展示首页首屏及成长故事，手机截图展示移动端首屏。
+V3 采用 **「暗调视频官网 + 四大独立权限端」** 企业标准化架构（原校园运营端 `/campus` 与旧业务端 `/operations` 已正式下线，`✦ 星光伙伴` 升级为官方授予核心学生的荣誉身份标识）：
 
-[![星光计划正式站桌面首屏](docs/screenshots/home.png)](https://star-plan.com/)
+| 端 / 角色 | 登录入口与方式 | 工作台路由 | 核心功能模块 |
+|---|---|---|---|
+| **官网首页与公开目录** | [官网 `/`](/#)（免登录浏览，已登录右上角显示头像与一键回端菜单） | `/`、`/content`、`/opportunities`、`/activities` | 暗调循环视频首屏、横向即时检索筛选、精选内容、企业实习、训练营/共创营、联系团队 |
+| **1. 学生端** | [`/auth/student`](/auth/student)（邮箱 + 密码） | `/workspace/student/[tab]` | **1. 成长内容** · **2. 企业实习**（多邮箱智能投递器，自动整合在线简历与限时画像链接跳转 QQ/网易/Gmail/Outlook） · **3. 训练营/共创营** · **4. 个人主页**（左栏 PDF 简历+在线简历+头像，右栏五要素项目画像+导出 7/30/90 天限时链接） |
+| **2. 企业端** | [`/auth/enterprise`](/auth/enterprise)（邮箱 + 密码） | `/workspace/enterprise/[tab]` | **1. 发布内容** · **2. 发布实习**（HR 邮箱投递与实习完结官方画像认证） · **3. 发布活动** · **4. 查看学生**（认证企业专属人才库，按学校/年级/专业/星光伙伴筛选并查看学生邮箱主动建联） |
+| **3. 专业审核端** | [`/review-login`](/review-login)（`STARPLAN-REVIEW-` 审核密钥） | `/review-console/[tab]` | **1. 发布内容**（公众号级编辑器 V2 直发） · **2. 发布活动**（训练营/共创营+报名审核+结营批量授予官方画像） · **3. 审核企业**（资质核验+企业实习/内容/活动统一审核） · **4. 数据看板**（PV/UV、报名漏斗、画像与院校分布） · **5. 运营操作**（连续排序/置顶/下架、授予 `✦ 星光伙伴`、添加官方五要素画像） |
+| **4. 最高权限技术端** | [`/ja-login`](/ja-login)（`STARPLAN-TECH-` / `STARPLAN-OWNER-` 最高技术主密钥） | `/ja-console/[tab]` | 包含审核端全部 5 大模块，并独享：**6. 密钥管理与审核授权**（签发/吊销 `STARPLAN-REVIEW-` 密钥） · **7. 模块开关与系统运维**（企业模块在线“敬请期待”开关、SQLite 健康度、全量原始表 CSV 导出） · **8. 账号风控与安全审计**（账号冻结踢下线、强制撤销企业认证、诚信黑名单、不可篡改全局审计日志） |
 
-[成长故事桌面截图](docs/screenshots/home-stories.png) · [移动端首屏截图](docs/screenshots/home-mobile.png)
+## 开发与全链路验收
 
-## 平台入口与角色
-
-| 角色 | 入口 | 主要能力 |
-|---|---|---|
-| 游客 | [官网](https://star-plan.com/) | 浏览[岗位](https://star-plan.com/opportunities)、[活动](https://star-plan.com/activities)、[成长内容](https://star-plan.com/content)、企业主页和授权分享的成长档案 |
-| 学生 | [学生登录](https://star-plan.com/auth/student) | 收藏机会、通过邮件投递、报名和组队、查看活动日历、上传简历、维护成长档案 |
-| 企业 | [企业登录](https://star-plan.com/auth/enterprise) | 提交企业主体核验，管理岗位、活动、内容与附件，处理本企业报名、参赛成果和内容互动 |
-| 星光伙伴 | [校园工作台](https://star-plan.com/campus) | 学生身份经任命后增加本校管理权限，可核验本校学籍、以学校身份投稿、处理本校主办活动的报名和竞赛 |
-| 内容审核员 / 项目负责人 | [业务运营入口](https://star-plan.com/operations/login) | 按授权审核内容，项目负责人还可核验企业主体、发布平台官方内容、管理官方活动与成果 |
-| 技术管理员 | [管理入口](https://star-plan.com/ja-login) | 持唯一平台管理密钥，负责学校、任命授权、治理和审计。业务授权通过独立账号授予 |
-
-岗位通过企业邮箱接收投递。活动报名和竞赛在站内完成。校园发布经审核后进入公开目录。学生可撤销自己生成的成长档案链接，上传的简历按私有文件管理。
-
-## 开发与验收
-
-建议使用 **Node.js 24.x**，当前生产运行 Node.js 24.20.0。项目声明最低版本为 22.13.0；在 Node 22 上执行 SQLite 验收时保留 `--experimental-sqlite`。
+建议使用 **Node.js 24.x**（当前生产环境运行 Node.js 24.20.0；在 Node 22.13+ 上执行本地 SQLite 验收时保留 `--experimental-sqlite`）。
 
 ```bash
 git clone https://github.com/xingchenyd/ja-starlight.git
@@ -37,26 +28,38 @@ cd ja-starlight
 npm ci
 ```
 
-**日常页面开发。** 把 [环境模板](.env.example) 复制为 `.env.local`，为开发环境生成独立 `AUTH_PEPPER`，保留对应的 localhost 可信来源。无需发邮件时设为 `MAIL_PROVIDER=disabled`。运行 `npm run dev`，访问终端打印的地址。该模式使用 Vinext/Vite 的 Cloudflare 本地模拟环境；真实生产配置由服务器的私有 JSON 提供。
+**日常开发**：将 [`.env.example`](.env.example) 复制为 `.env.local`，运行 `npm run dev`。
 
-**按生产架构本地验收。** 下面的命令构建 Node 版本，并用临时目录、独立 SQLite 库和本地文件目录运行 HTTP 验收。加 `--keep-running` 可在验收后保留本地服务，以便访问 `http://127.0.0.1:3014` 继续检查。
+**全量类型、规范与自动化测试（158 项测试）**：
+
+```bash
+npm run typecheck
+npm run lint
+npm test
+```
+
+**按正式站架构构建与四端隔离 SQLite 全链路验收**：
 
 ```bash
 npm run build:node
 node --experimental-sqlite scripts/run-local-acceptance.mjs
 ```
 
-提交前运行 `npm run typecheck` 与 `npm test`。后者先构建 Cloudflare 适配版本再执行测试，因此需要单独运行 `npm run build:node` 验证正式站用的构建。涉及生产数据、密钥、备份和回滚时，以[自托管运维手册](docs/self-hosting-runbook.md)为准。
+**打包自托管发布包与初始化正式站演示数据/四端测试凭据**：
+
+```bash
+node scripts/package-node-release.mjs <release-tag>
+# 在已部署节点上（不触碰现有用户数据与技术主密钥，幂等配置审核密钥、四端测试号与精选演示内容）：
+node --experimental-sqlite scripts/provision-v3-demo-and-accounts.mjs http://127.0.0.1:3000 /etc/star-plan/runtime.json "<StudentPwd>" "<EnterprisePwd>" --issue-fresh-review-key
+```
 
 ## 代码地图
 
-| 位置 | 如何定位修改 |
+| 位置 | 说明 |
 |---|---|
-| [`app/`](app) | 路由、页面、工作台和 API。官网从 `app/page.tsx` 进入，首页视图在 `app/home-design/`，动态栏目在 `app/HomeSections.tsx` |
-| [`lib/`](lib) | 认证、发布策略、公开目录、校务授权、问卷和成长档案等共享规则 |
-| [`db/`](db) / [`drizzle/`](drizzle) | 运行时建表、兼容迁移、Drizzle 声明及历史迁移 |
-| [`server/`](server) / [`worker/`](worker) | 正式站使用 Node 自托管与 SQLite、本机文件；Worker 路径提供 D1/R2 托管适配 |
-| [`scripts/`](scripts) / [`deploy/`](deploy) | 验收、打包、部署、备份和恢复；Nginx 与 systemd 配置 |
-| [`tests/`](tests) | 权限、业务流程、布局、迁移及持久化测试 |
-
-官网的应用版本与 GitHub 上的文档可以独立更新。当前生产发布对应的应用提交、线上验收和接班人的操作清单见[阶段性交接清单](docs/handover-20261208.md)。早期日期命名的设计、验收和规格文件是历史资料。
+| [`app/`](app) | App Router 页面、四端工作台（`workspace/`、`review-console/`、`ja-console/`）、共享组件（`PublicHeader`、`WeChatArticleEditor`、`SmartEmailApplyModal`）与 Route Handlers（`app/api/*`） |
+| [`lib/`](lib) | 双级密钥与邮箱会话认证（`lib/auth/`）、路由规范（`lib/ui/`）、公开目录与限时画像分享脱敏（`lib/services/student-share.ts`） |
+| [`db/`](db) | `db/runtime.ts` 运行时幂等建表、增量列迁移、角色鉴权（`requireStaff` / `requireTechOwner` / `requireVerifiedEnterprise`）与审计日志 |
+| [`server/`](server) / [`scripts/`](scripts) | Node + SQLite 自托管运行时、本地文件存储、打包发布、回滚安装、全链路 HTTP 验收与正式站四端初始化脚本 |
+| [`specs/003-four-portal-overhaul/`](specs/003-four-portal-overhaul) | V3 四端架构变革的 Spec-Kit 需求规格、技术方案与任务清单 |
+| [`tests/`](tests) | 覆盖四端路由、双密钥边界、企业入审、人才库、五要素画像、限时分享与持久化的 50 个测试套件 |

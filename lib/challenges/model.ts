@@ -12,7 +12,26 @@ export type ChallengeSpec = {
   teamMax: number;
 };
 
-export const activityCategories = ["企业命题", "创新竞赛", "循环经济", "企业参访", "职业体验", "主题工作坊", "能力工作坊", "创新挑战", "赛事路演", "职业市集", "导师对谈", "商业实践", "志愿公益", "公益课堂", "校园活动", "赛事观摩"];
+export const activityCategories = [
+  "训练营",
+  "共创营",
+  "企业命题",
+  "创新竞赛",
+  "企业参访",
+  "主题工作坊",
+  "职业体验",
+  "赛事路演",
+  "商业实践",
+  "导师对谈",
+  "循环经济",
+  "能力工作坊",
+  "创新挑战",
+  "职业市集",
+  "志愿公益",
+  "公益课堂",
+  "校园活动",
+  "赛事观摩",
+];
 
 export function normalizeChallenge(value: unknown): ChallengeSpec {
   const v = value && typeof value === "object" ? value as Record<string, unknown> : {};

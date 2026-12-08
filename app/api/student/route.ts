@@ -24,15 +24,31 @@ export async function GET(request: Request) {
   const auth = await studentActor(request);
   if (auth.response || !auth.identity) return auth.response;
   const student = auth.identity.id;
-  const [favorites, calendar, experiences] = await env.DB.batch<Record<string, unknown>>([
-    env.DB.prepare("SELECT id,target_type AS targetType,target_id AS targetId,target_snapshot AS targetSnapshot,status,created_at AS createdAt,updated_at AS updatedAt FROM student_favorites WHERE student_id=? ORDER BY created_at DESC").bind(student),
-    env.DB.prepare("SELECT id,source_type AS sourceType,source_id AS sourceId,title,start_at AS startAt,end_at AS endAt,reminder_at AS reminderAt,reminder_enabled AS reminderEnabled,status,created_at AS createdAt,updated_at AS updatedAt FROM student_calendar_events WHERE student_id=? ORDER BY CASE WHEN start_at IS NULL THEN 1 ELSE 0 END,start_at ASC").bind(student),
-    env.DB.prepare("SELECT id,source_type AS sourceType,source_id AS sourceId,category,title,role,description,output,evidence_url AS evidenceUrl,evidence_asset_key AS evidenceAssetKey,occurred_at AS occurredAt,certified,is_public AS isPublic,sort_order AS sortOrder,created_at AS createdAt,updated_at AS updatedAt FROM student_experiences WHERE student_id=? ORDER BY sort_order DESC,occurred_at DESC").bind(student),
+  const [favorites, calendar, experiences, userMeta] = await Promise.all([
+    env.DB.prepare("SELECT id,target_type AS targetType,target_id AS targetId,target_snapshot AS targetSnapshot,status,created_at AS createdAt,updated_at AS updatedAt FROM student_favorites WHERE student_id=? ORDER BY created_at DESC").bind(student).all(),
+    env.DB.prepare("SELECT id,source_type AS sourceType,source_id AS sourceId,title,start_at AS startAt,end_at AS endAt,reminder_at AS reminderAt,reminder_enabled AS reminderEnabled,status,created_at AS createdAt,updated_at AS updatedAt FROM student_calendar_events WHERE student_id=? ORDER BY CASE WHEN start_at IS NULL THEN 1 ELSE 0 END,start_at ASC").bind(student).all(),
+    env.DB.prepare("SELECT id,source_type AS sourceType,source_id AS sourceId,category,title,role,description,output,evidence_url AS evidenceUrl,evidence_asset_key AS evidenceAssetKey,COALESCE(badge_label,'') AS badgeLabel,occurred_at AS occurredAt,certified,is_public AS isPublic,sort_order AS sortOrder,created_at AS createdAt,updated_at AS updatedAt FROM student_experiences WHERE student_id=? ORDER BY certified DESC,sort_order DESC,occurred_at DESC").bind(student).all(),
+    env.DB.prepare("SELECT COALESCE(avatar_url,'') AS avatarUrl,COALESCE(is_star_partner,0) AS isStarPartner,COALESCE(star_partner_note,'') AS starPartnerNote,COALESCE(discoverable,1) AS discoverable,email,name FROM users WHERE id=? LIMIT 1").bind(student).first<{ avatarUrl: string; isStarPartner: number; starPartnerNote: string; discoverable: number; email: string; name: string }>().catch(() => null),
   ]);
   return Response.json({
     favorites: favorites.results.map((row) => ({ ...row, targetSnapshot: parseSnapshot(row.targetSnapshot) })),
     calendar: calendar.results.map((row) => ({ ...row, reminderEnabled: Boolean(row.reminderEnabled) })),
-    experiences: experiences.results.map((row) => ({ ...row, certified: Boolean(row.certified), isPublic: Boolean(row.isPublic) })),
+    experiences: experiences.results.map((row) => ({
+      ...row,
+      certified: Boolean(row.certified),
+      isPublic: Boolean(row.isPublic),
+      badgeLabel: String(row.badgeLabel || (row.certified ? "星光计划官方认证" : "")),
+    })),
+    userMeta: userMeta
+      ? {
+          avatarUrl: userMeta.avatarUrl,
+          isStarPartner: Boolean(userMeta.isStarPartner),
+          starPartnerNote: userMeta.starPartnerNote,
+          discoverable: userMeta.discoverable !== 0,
+          email: userMeta.email,
+          name: userMeta.name,
+        }
+      : null,
   });
 }
 
@@ -69,15 +85,15 @@ export async function POST(request: Request) {
   if (action === "save-experience") {
     let experience;
     try { experience = cleanExperience(body); }
-    catch (error) { return Response.json({ error: error instanceof Error ? error.message : "经历信息不正确" }, { status: 400 }); }
+    catch (error) { return Response.json({ error: error instanceof Error ? error.message : "画像信息不正确" }, { status: 400 }); }
     const requestedId = cleanIdentifier(body.id);
     const id = requestedId || crypto.randomUUID();
     const existing = requestedId
       ? await env.DB.prepare("SELECT source_type AS sourceType FROM student_experiences WHERE id=? AND student_id=?").bind(id, student).first<{ sourceType: string }>()
       : null;
-    if (requestedId && !existing) return Response.json({ error: "经历不存在或无权修改" }, { status: 404 });
-    if (existing && existing.sourceType !== "manual") return Response.json({ error: "平台认证经历不可修改" }, { status: 403 });
-    await env.DB.prepare("INSERT INTO student_experiences(id,student_id,source_type,source_id,category,title,role,description,output,evidence_url,evidence_asset_key,occurred_at,certified,is_public,sort_order,created_at,updated_at) VALUES(?,?,'manual',NULL,?,?,?,?,?,?,?, ?,0,?,COALESCE((SELECT MAX(sort_order)+1 FROM student_experiences WHERE student_id=?),1),CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) ON CONFLICT(id) DO UPDATE SET category=excluded.category,title=excluded.title,role=excluded.role,description=excluded.description,output=excluded.output,evidence_url=excluded.evidence_url,evidence_asset_key=excluded.evidence_asset_key,occurred_at=excluded.occurred_at,is_public=excluded.is_public,updated_at=CURRENT_TIMESTAMP WHERE student_id=excluded.student_id AND source_type='manual'")
+    if (requestedId && !existing) return Response.json({ error: "项目画像不存在或无权修改" }, { status: 404 });
+    if (existing && existing.sourceType !== "manual") return Response.json({ error: "星光计划官方认证画像不可自行篡改" }, { status: 403 });
+    await env.DB.prepare("INSERT INTO student_experiences(id,student_id,source_type,source_id,category,title,role,description,output,evidence_url,evidence_asset_key,occurred_at,certified,is_public,sort_order,created_at,updated_at) VALUES(?,?,'manual',NULL,?,?,?,?,?,?,?,?,0,?,COALESCE((SELECT MAX(sort_order)+1 FROM student_experiences WHERE student_id=?),1),CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) ON CONFLICT(id) DO UPDATE SET category=excluded.category,title=excluded.title,role=excluded.role,description=excluded.description,output=excluded.output,evidence_url=excluded.evidence_url,evidence_asset_key=excluded.evidence_asset_key,occurred_at=excluded.occurred_at,is_public=excluded.is_public,updated_at=CURRENT_TIMESTAMP WHERE student_id=excluded.student_id AND source_type='manual'")
       .bind(id, student, experience.category, experience.title, experience.role, experience.description, experience.output, experience.evidenceUrl, experience.evidenceAssetKey, experience.occurredAt, experience.isPublic, student).run();
     await writeAudit(student, requestedId ? "update-experience" : "create-experience", "student-experience", id);
     return Response.json({ ok: true, id });
@@ -95,11 +111,11 @@ export async function POST(request: Request) {
 
   if (action === "set-experience-visibility") {
     const id = cleanIdentifier(body.id);
-    if (!id) return Response.json({ error: "经历标识不正确" }, { status: 400 });
+    if (!id) return Response.json({ error: "画像标识不正确" }, { status: 400 });
     const visible = body.isPublic === false ? 0 : 1;
     const result = await env.DB.prepare("UPDATE student_experiences SET is_public=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND student_id=?")
       .bind(visible, id, student).run();
-    if (!result.meta.changes) return Response.json({ error: "经历不存在或无权修改" }, { status: 404 });
+    if (!result.meta.changes) return Response.json({ error: "项目画像不存在或无权修改" }, { status: 404 });
     await writeAudit(student, visible ? "publish-experience" : "hide-experience", "student-experience", id);
     return Response.json({ ok: true, isPublic: Boolean(visible) });
   }
@@ -123,7 +139,7 @@ export async function DELETE(request: Request) {
   const experienceId = cleanIdentifier(url.searchParams.get("experienceId"));
   if (experienceId) {
     const result = await env.DB.prepare("DELETE FROM student_experiences WHERE student_id=? AND id=? AND source_type='manual'").bind(student, experienceId).run();
-    if (!result.meta.changes) return Response.json({ error: "手动经历不存在或不可删除" }, { status: 404 });
+    if (!result.meta.changes) return Response.json({ error: "自主项目画像不存在或官方认证不可删除" }, { status: 404 });
     await writeAudit(student, "delete-experience", "student-experience", experienceId);
     return Response.json({ ok: true });
   }

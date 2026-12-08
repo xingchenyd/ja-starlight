@@ -23,7 +23,7 @@ async function ready(){
 }
 try {
   await ready();
-  for(const script of ["launch-acceptance-http.mjs","full-acceptance-http.mjs","challenge-acceptance-http.mjs","questionnaire-acceptance-http.mjs"]){
+  for(const script of ["launch-acceptance-http.mjs","full-acceptance-http.mjs","challenge-acceptance-http.mjs","questionnaire-acceptance-http.mjs","v3-four-portal-acceptance-http.mjs"]){
     const code=await new Promise((resolve,reject)=>{const p=spawn(process.execPath,[`scripts/${script}`,base,"--disposable-database"],{stdio:"inherit"});p.on("error",reject);p.on("exit",resolve);});
     if(code!==0)throw new Error(`${script} failed`);
   }
@@ -47,6 +47,8 @@ try {
   const retained=(await signupRead.json()).registrations.find(r=>r.id===questionnaire.id);
   if(!retained || JSON.stringify(retained.answers)!==questionnaire.answers || JSON.stringify(retained.formFields)!==questionnaire.form_snapshot)throw new Error('Restart questionnaire readback mismatch');
   console.log('Questionnaire answers and original-question snapshot persisted after restart');
-  console.log(JSON.stringify({persisted:true,integrity:"ok",teams,history,privateCertificates,restartReadback:"awarded / 2 members"}));
+  const provCode=await new Promise((resolve,reject)=>{const p=spawn(process.execPath,["--experimental-sqlite","scripts/provision-v3-demo-and-accounts.mjs",base,join(dir,"runtime.json"),"StarStudent2026!","StarEnterprise2026!","--issue-fresh-review-key"],{stdio:"inherit"});p.on("error",reject);p.on("exit",resolve);});
+  if(provCode!==0)throw new Error("provision-v3-demo-and-accounts.mjs failed");
+  console.log(JSON.stringify({persisted:true,integrity:"ok",teams,history,privateCertificates,restartReadback:"awarded / 2 members",v3ProvisionVerified:true}));
   if(process.argv.includes("--keep-running")){console.log("READY_FOR_BROWSER",dir);await new Promise(()=>{});}
 }finally{server.kill();}

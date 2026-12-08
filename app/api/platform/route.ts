@@ -1,12 +1,13 @@
 import { env } from "cloudflare:workers";
 import { normalizeChallenge, validateChallenge } from "../../../lib/challenges/model";
 import { ensureChallengeSchema } from "../../../db/challenges";
-import { ensureCoreSchema, getActor, requireVerifiedEnterprise, writeAudit } from "../../../db/runtime";
+import { ensureCoreSchema, getActor, getPlatformSettings, requireVerifiedEnterprise, writeAudit } from "../../../db/runtime";
 import { compactPublicationOrderStatement, publicationOrderStatement } from "../../../lib/platform/publication-order";
 import { validateRegistrationFields } from "../../../lib/services/registration-form";
+
 function clean(value: unknown) {
   const text = JSON.stringify(value);
-  if (text.length > 80000) throw new Error("内容过长");
+  if (text.length > 120000) throw new Error("内容过长");
   return text;
 }
 
@@ -18,19 +19,38 @@ export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   const kind = params.get("kind");
   const archived = params.get("archived") === "1";
-  const query = kind
-    ? env.DB.prepare(
-        `SELECT id,kind,payload,version,archived_at AS archivedAt,updated_at AS updatedAt FROM workspace_records WHERE owner_id=? AND kind=? AND archived_at IS ${archived ? "NOT NULL" : "NULL"} ORDER BY updated_at DESC`,
-      ).bind(id, kind)
-    : env.DB.prepare(
-        `SELECT id,kind,payload,version,archived_at AS archivedAt,updated_at AS updatedAt FROM workspace_records WHERE owner_id=? AND archived_at IS ${archived ? "NOT NULL" : "NULL"} ORDER BY updated_at DESC`,
-      ).bind(id);
-  const rows = await query.all();
+  const [rows, settings, orgRow, userRow] = await Promise.all([
+    kind
+      ? env.DB.prepare(
+          `SELECT id,kind,payload,version,archived_at AS archivedAt,updated_at AS updatedAt FROM workspace_records WHERE owner_id=? AND kind=? AND archived_at IS ${archived ? "NOT NULL" : "NULL"} ORDER BY updated_at DESC`,
+        ).bind(id, kind).all()
+      : env.DB.prepare(
+          `SELECT id,kind,payload,version,archived_at AS archivedAt,updated_at AS updatedAt FROM workspace_records WHERE owner_id=? AND archived_at IS ${archived ? "NOT NULL" : "NULL"} ORDER BY updated_at DESC`,
+        ).bind(id).all(),
+    getPlatformSettings(),
+    identity.role === "enterprise"
+      ? env.DB.prepare("SELECT verification_status AS verificationStatus,avatar_url AS avatarUrl,name FROM organizations WHERE owner_id=? LIMIT 1").bind(id).first<{ verificationStatus: string; avatarUrl: string; name: string }>()
+      : Promise.resolve(null),
+    env.DB.prepare("SELECT avatar_url AS avatarUrl,is_star_partner AS isStarPartner,star_partner_note AS starPartnerNote,discoverable,email,name FROM users WHERE id=? LIMIT 1").bind(id).first<{ avatarUrl: string; isStarPartner: number; starPartnerNote: string; discoverable: number; email: string; name: string }>(),
+  ]);
+
   return Response.json({
     records: rows.results.map((r) => ({
       ...r,
       payload: JSON.parse(String(r.payload)),
     })),
+    settings,
+    organization: orgRow || null,
+    account: userRow
+      ? {
+          avatarUrl: userRow.avatarUrl || orgRow?.avatarUrl || "",
+          isStarPartner: Boolean(userRow.isStarPartner),
+          starPartnerNote: userRow.starPartnerNote || "",
+          discoverable: userRow.discoverable !== 0,
+          email: userRow.email,
+          name: userRow.name,
+        }
+      : null,
   });
 }
 
@@ -72,6 +92,22 @@ export async function POST(request: Request) {
   const payload: Record<string, unknown> = { ...body.payload, region: "湖南" };
   const isPublicRecord = ["job", "activity", "content"].includes(body.kind);
   const isDraft = isPublicRecord && payload.reviewStatus === "draft";
+
+  if (isPublicRecord && !isDraft && !identity.testMode) {
+    const settings = await getPlatformSettings();
+    const settingKey =
+      body.kind === "activity"
+        ? "enterprise_activity_enabled"
+        : body.kind === "job"
+          ? "enterprise_job_enabled"
+          : "enterprise_content_enabled";
+    if (settings[settingKey] === "false") {
+      return Response.json({ error: "该企业发布模块当前处于筹备维护中，敬请期待" }, { status: 403 });
+    }
+    const verification = await requireVerifiedEnterprise(request);
+    if (verification.response) return verification.response;
+  }
+
   if (body.kind === "activity") {
     const formErrors = validateRegistrationFields(payload.registrationFields, isDraft);
     if (formErrors.length) return Response.json({ error: formErrors.join("；") }, { status: 400 });
@@ -79,8 +115,25 @@ export async function POST(request: Request) {
     const errors = validateChallenge(payload.challenge);
     if (!isDraft && errors.length) return Response.json({ error: errors.join("；") }, { status: 400 });
   }
+
   if (body.kind === "student-profile") {
-    const limits: Record<string, number> = { name: 80, school: 160, major: 160, grade: 80, headline: 200, bio: 4000, skills: 4000, awards: 4000, phone: 40, email: 254, resumeName: 240, resumeKey: 500 };
+    const limits: Record<string, number> = {
+      name: 80,
+      school: 160,
+      major: 160,
+      grade: 80,
+      education: 2000,
+      targetRole: 160,
+      avatarUrl: 500,
+      headline: 200,
+      bio: 4000,
+      skills: 4000,
+      awards: 4000,
+      phone: 40,
+      email: 254,
+      resumeName: 240,
+      resumeKey: 500,
+    };
     for (const [field, limit] of Object.entries(limits)) {
       if (payload[field] !== undefined && (typeof payload[field] !== "string" || payload[field].length > limit))
         return Response.json({ error: "资料格式不正确或内容过长，请检查后重试" }, { status: 400 });
@@ -96,17 +149,22 @@ export async function POST(request: Request) {
       if (current) return Response.json({ error: "资料已在其他窗口创建，请刷新后再编辑" }, { status: 409 });
     }
   }
-  if (isPublicRecord && !isDraft && !identity.testMode) {
-    const verification = await requireVerifiedEnterprise(request);
-    if (verification.response) return verification.response;
-  }
 
+  // Enterprise internships (job), activities, and content ALL submit into Review Queue ("pending") unless saved as draft!
   if (body.kind === "job") {
     payload.city = String(payload.city || "长沙");
     if (!categories.includes(String(payload.jobCategory || "")))
       return Response.json({ error: "请选择有效的岗位类别" }, { status: 400 });
-    payload.reviewStatus = isDraft ? "draft" : "approved";
-    payload.status = isDraft ? "草稿" : "招募中";
+    payload.reviewStatus = isDraft ? "draft" : "pending";
+    payload.status = isDraft ? "草稿" : "审核中";
+    if (isDraft) {
+      payload.reviewNote = "";
+      payload.reviewedAt = null;
+      payload.reviewedBy = "";
+      payload.submittedAt = null;
+    } else {
+      payload.submittedAt = new Date().toISOString();
+    }
     if (
       !isDraft &&
       (!String(payload.title || "").trim() ||
@@ -118,7 +176,7 @@ export async function POST(request: Request) {
         payload.requirements.length < 2)
     )
       return Response.json(
-        { error: "请完整填写机会名称、企业、投递邮箱、职责和能力要求" },
+        { error: "请完整填写实习名称、企业、HR 投递邮箱、至少两条岗位职责与两项能力要求" },
         { status: 400 },
       );
   }
@@ -130,6 +188,8 @@ export async function POST(request: Request) {
       payload.reviewedAt = null;
       payload.reviewedBy = "";
       payload.submittedAt = null;
+    } else {
+      payload.submittedAt = new Date().toISOString();
     }
     if (
       !isDraft &&
@@ -138,7 +198,7 @@ export async function POST(request: Request) {
         !String(payload.cover || "").trim())
     )
       return Response.json(
-        { error: "请完整填写标题、摘要并上传真实封面" },
+        { error: "请完整填写标题、摘要并上传封面图" },
         { status: 400 },
       );
   }
@@ -147,13 +207,13 @@ export async function POST(request: Request) {
     if (
       !String(payload.name || "").trim() ||
       !String(payload.industry || "").trim() ||
-      String(payload.intro || "").trim().length < 30 ||
+      String(payload.intro || "").trim().length < 20 ||
       !String(payload.contactName || "").trim() ||
       !String(payload.contactPhone || "").trim() ||
       !/^\S+@\S+\.\S+$/.test(String(payload.contactEmail || ""))
     )
       return Response.json(
-        { error: "请完整填写企业名称、行业、简介与内部联系信息" },
+        { error: "请完整填写企业名称、行业、简介（不少于 20 字）与内部联系信息" },
         { status: 400 },
       );
     const creditCode = String(payload.creditCode || "").trim();
@@ -194,7 +254,6 @@ export async function POST(request: Request) {
       return Response.json({ error: "已有参赛团队，不能直接更改比赛规则。请联系项目团队确认变更并通知参赛者。" }, { status: 409 });
   }
 
-  // Placement and recommendations are controlled by operations, not supplied by publishers.
   if (isPublicRecord) {
     const previous = existing ? JSON.parse(existing.payload) : {};
     payload.sortOrder = Number(previous.sortOrder) > 0 ? Number(previous.sortOrder) : 0;
@@ -213,7 +272,17 @@ export async function POST(request: Request) {
     if (isPublicRecord) statements.push(payload.reviewStatus === "approved"
       ? publicationOrderStatement(env.DB, body.kind, id, Number(payload.sortOrder) > 0 ? Number(payload.sortOrder) : null)
       : compactPublicationOrderStatement(env.DB, body.kind));
-    if (body.kind === "student-profile" && String(payload.name || "").trim()) statements.push(env.DB.prepare("UPDATE users SET name=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND role='student'").bind(String(payload.name).trim(), owner));
+    if (body.kind === "student-profile") {
+      if (String(payload.name || "").trim()) {
+        statements.push(env.DB.prepare("UPDATE users SET name=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND role='student'").bind(String(payload.name).trim(), owner));
+      }
+      if (typeof payload.avatarUrl === "string") {
+        statements.push(env.DB.prepare("UPDATE users SET avatar_url=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND role='student'").bind(payload.avatarUrl.trim(), owner));
+      }
+      if (typeof payload.discoverable === "boolean") {
+        statements.push(env.DB.prepare("UPDATE users SET discoverable=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND role='student'").bind(payload.discoverable ? 1 : 0, owner));
+      }
+    }
     [write] = await env.DB.batch(statements);
   } catch (error) {
     if (String(error).includes("malformed JSON")) return Response.json({ error: "该内容刚刚被其他窗口更新，请刷新后再保存" }, { status: 409 });
@@ -221,18 +290,20 @@ export async function POST(request: Request) {
   }
   if (!write.meta.changes) return Response.json({ error: "该内容刚刚被其他窗口更新，请刷新后再保存" }, { status: 409 });
   if (body.kind === "enterprise-profile") {
-    await env.DB.prepare("INSERT INTO organizations(id,owner_id,name,credit_code,verification_status,updated_at) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(owner_id) DO UPDATE SET name=excluded.name,credit_code=excluded.credit_code,verification_status=CASE WHEN organizations.name<>excluded.name OR organizations.credit_code<>excluded.credit_code THEN 'pending' ELSE organizations.verification_status END,updated_at=CURRENT_TIMESTAMP").bind(`org:${owner}`, owner, String(payload.name || "未命名企业"), String(payload.creditCode || ""), identity.testMode ? "verified" : "pending").run();
+    const logoUrl = String(payload.logoUrl || payload.avatarUrl || "").trim();
+    await env.DB.prepare("INSERT INTO organizations(id,owner_id,name,credit_code,avatar_url,verification_status,updated_at) VALUES(?,?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(owner_id) DO UPDATE SET name=excluded.name,credit_code=excluded.credit_code,avatar_url=CASE WHEN excluded.avatar_url<>'' THEN excluded.avatar_url ELSE organizations.avatar_url END,verification_status=CASE WHEN organizations.name<>excluded.name OR organizations.credit_code<>excluded.credit_code THEN 'pending' ELSE organizations.verification_status END,updated_at=CURRENT_TIMESTAMP").bind(`org:${owner}`, owner, String(payload.name || "未命名企业"), String(payload.creditCode || ""), logoUrl, identity.testMode ? "verified" : "pending").run();
+    if (String(payload.name || "").trim()) {
+      await env.DB.prepare("UPDATE users SET name=?,avatar_url=CASE WHEN ?<>'' THEN ? ELSE avatar_url END,updated_at=CURRENT_TIMESTAMP WHERE id=? AND role='enterprise'").bind(String(payload.name).trim(), logoUrl, logoUrl, owner).run();
+    }
   }
   const action = isDraft
     ? "save-draft"
-    : body.kind === "job"
-      ? "publish-job"
-      : isPublicRecord
-        ? "submit-review"
-        : "save";
+    : isPublicRecord
+      ? "submit-review"
+      : "save";
   await writeAudit(owner, action, body.kind, id);
   const saved = await env.DB.prepare("SELECT version FROM workspace_records WHERE id=?").bind(id).first<{ version: number }>();
-  return Response.json({ ok: true, id, version: saved?.version || 1 });
+  return Response.json({ ok: true, id, version: saved?.version || 1, reviewStatus: payload.reviewStatus || "saved" });
 }
 
 export async function DELETE(request: Request) {

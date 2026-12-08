@@ -1,24 +1,26 @@
 import { env } from "cloudflare:workers";
-import { ensureCoreSchema, getActor, requireAdmin, writeAudit } from "../../../db/runtime";
+import { ensureCoreSchema, getActor, requireStaff, writeAudit } from "../../../db/runtime";
 
 const documents = ["application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"];
 const media = ["image/jpeg", "image/png", "image/webp", "video/mp4", "video/webm"];
 function safeKey(value: string) { return value.length > 0 && value.length < 500 && !value.includes("..") ? value : ""; }
 async function fileActor(request: Request) {
-  if (request.headers.get("x-starlight-scope") === "admin") return requireAdmin(request);
-  return await getActor(request) || await requireAdmin(request);
+  const scope = request.headers.get("x-starlight-scope");
+  if (scope === "admin" || scope === "review") return requireStaff(request);
+  return (await getActor(request)) || (await requireStaff(request));
 }
 
 export async function POST(request: Request) {
+  await ensureCoreSchema();
   const actor = await fileActor(request);
   if (!actor) return Response.json({ error: "请先登录后上传文件" }, { status: 401 });
   const form = await request.formData(), file = form.get("file"), purpose = String(form.get("purpose") || "media");
   if (!(file instanceof File)) return Response.json({ error: "请选择文件" }, { status: 400 });
-  const allowed = purpose === "resume" ? ["application/pdf"] : [...documents, ...media];
-  const max = file.type.startsWith("video/") ? 100 * 1024 * 1024 : purpose === "resume" ? 20 * 1024 * 1024 : 15 * 1024 * 1024;
+  const allowed = purpose === "resume" ? ["application/pdf"] : purpose === "avatar" ? ["image/jpeg", "image/png", "image/webp"] : [...documents, ...media];
+  const max = file.type.startsWith("video/") ? 100 * 1024 * 1024 : purpose === "resume" ? 20 * 1024 * 1024 : purpose === "avatar" ? 5 * 1024 * 1024 : 15 * 1024 * 1024;
   if (file.size > max) return Response.json({ error: `文件不能超过 ${Math.round(max / 1024 / 1024)}MB` }, { status: 413 });
-  if (!allowed.includes(file.type)) return Response.json({ error: purpose === "resume" ? "简历仅支持 PDF" : "支持 JPG、PNG、WebP、MP4、WebM、PDF 或 DOCX" }, { status: 415 });
-  const folder = purpose === "resume" ? "resumes" : "media", id = crypto.randomUUID();
+  if (!allowed.includes(file.type)) return Response.json({ error: purpose === "resume" ? "简历仅支持 PDF" : purpose === "avatar" ? "头像仅支持 JPG、PNG 或 WebP" : "支持 JPG、PNG、WebP、MP4、WebM、PDF 或 DOCX" }, { status: 415 });
+  const folder = purpose === "resume" ? "resumes" : purpose === "avatar" ? "avatars" : "media", id = crypto.randomUUID();
   const cleanName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-120) || "asset";
   const key = `${folder}/${actor.id}/${id}-${cleanName}`, visibility = purpose === "resume" ? "private" : "public";
   await env.FILES.put(key, await file.arrayBuffer(), { httpMetadata: { contentType: file.type }, customMetadata: { owner: actor.id, originalName: file.name.slice(0, 240), visibility, purpose, assetId: id } });
@@ -49,7 +51,6 @@ export async function GET(request: Request) {
   }
   const headers = new Headers({ "content-type": object.httpMetadata?.contentType || "application/octet-stream", "cache-control": visibility === "public" ? "public, max-age=3600, stale-while-revalidate=86400" : "private, no-store", "x-content-type-options": "nosniff" });
   if (object.etag) headers.set("etag", object.etag);
-  // Both runtime adapters expose a Web ReadableStream; bridge the Workers/DOM type declarations without buffering the file.
   return new Response(object.body as unknown as ReadableStream<Uint8Array>, { headers });
 }
 
@@ -59,7 +60,7 @@ export async function DELETE(request: Request) {
   const key = safeKey(String(new URL(request.url).searchParams.get("key") || ""));
   if (!key) return Response.json({ error: "缺少文件标识" }, { status: 400 });
   const linked = await env.DB.prepare("SELECT id FROM workspace_records WHERE archived_at IS NULL AND kind IN ('activity','content','job') AND instr(payload,?)>0 LIMIT 1").bind("/api/files?key=" + encodeURIComponent(key)).first();
-  if (linked) return Response.json({ error: "该文件仍被发布内容使用。请先从发布内容中移除，避免影响学生查看或校园交接。" }, { status: 409 });
+  if (linked) return Response.json({ error: "该文件仍被发布内容使用。请先从发布内容中移除。" }, { status: 409 });
   const result = await env.DB.prepare("UPDATE media_assets SET archived_at=CURRENT_TIMESTAMP,status='archived' WHERE storage_key=? AND owner_id=? AND archived_at IS NULL").bind(key, actor.id).run();
   if (!result.meta.changes) return Response.json({ error: "文件不存在或无权操作" }, { status: 404 });
   await writeAudit(actor.id, "archive-file", "media-asset", key);

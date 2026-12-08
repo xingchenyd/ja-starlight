@@ -37,13 +37,14 @@ test("application mail includes the standalone growth profile and attachment rem
 });
 
 test("share routes and controls are present", async () => {
-  const [schema, runtime, api, publicApi, profile, opportunity] = await Promise.all([
+  const [schema, runtime, api, publicApi, profile, opportunity, modal] = await Promise.all([
     readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/runtime.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/student/share/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/public/growth/[token]/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/workspace/student/StudentProfile.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/workspace/student/OpportunityBrowser.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/components/SmartEmailApplyModal.tsx", import.meta.url), "utf8"),
   ]);
   assert.match(schema, /studentProfileShares/);
   assert.match(runtime, /student_profile_shares/);
@@ -51,6 +52,6 @@ test("share routes and controls are present", async () => {
   assert.match(api, /expiresAt/);
   assert.match(publicApi, /getPublicGrowthProfile/);
   assert.match(profile, /StudentSharePanel/);
-  assert.match(opportunity, /buildApplicationMailBody/);
-  assert.match(opportunity, /\/api\/student\/share/);
+  assert.match(opportunity, /SmartEmailApplyModal/);
+  assert.match(modal, /\/api\/student\/share/);
 });

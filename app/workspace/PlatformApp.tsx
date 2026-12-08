@@ -10,6 +10,9 @@ import OpportunityBrowserView from "./student/OpportunityBrowser";
 import ActivityExperienceView from "./student/ActivityExperience";
 import LearningCenterView from "./student/LearningCenter";
 import StudentProfileView from "./student/StudentProfile";
+import EnterpriseTalentPool from "./enterprise/EnterpriseTalentPool";
+import EnterpriseInternshipCertDesk from "./enterprise/EnterpriseInternshipCertDesk";
+import WeChatArticleEditor from "../components/WeChatArticleEditor";
 import ChallengeEditor from "../components/ChallengeEditor";
 import ChallengeBrief from "../components/ChallengeBrief";
 import RegistrationFormEditor from "../components/RegistrationForm";
@@ -47,20 +50,17 @@ type StoredRecord = {
 };
 const nav: Record<Role, [string, string, string][]> = {
   student: [
-    ["overview", "总览", "⌂"],
-    ["opportunities", "实习项目机会", "⌕"],
-    ["activities", "成长活动", "◇"],
-    ["content", "成长内容", "▱"],
-    ["profile", "成长主页", "○"],
+    ["content", "成长内容", "01"],
+    ["opportunities", "企业实习", "02"],
+    ["activities", "训练营 / 共创营", "03"],
+    ["profile", "个人主页", "04"],
   ],
   enterprise: [
-    ["overview", "工作台", "⌂"],
-    ["positions", "机会发布", "▣"],
-    ["activities", "活动发布", "◇"],
-    ["content", "内容发布", "▱"],
-    ["feedback", "互动管理", "♡"],
-    ["registrations", "报名数据", "☷"],
-    ["profile", "企业画像", "○"],
+    ["content", "发布内容", "01"],
+    ["positions", "发布实习", "02"],
+    ["activities", "发布活动", "03"],
+    ["students", "查看学生", "04"],
+    ["profile", "企业资料与头像", "05"],
   ],
 };
 const jobCategories = [
@@ -225,6 +225,9 @@ function PlatformWorkspace({
     [direction, setDirection] = useState<TransitionDirection>("none"),
     [records, setRecords] = useState<StoredRecord[]>([]),
     [catalog, setCatalog] = useState<StoredRecord[]>([]),
+    [platformSettings, setPlatformSettings] = useState<Record<string, string>>({}),
+    [orgStatus, setOrgStatus] = useState<string>(""),
+    [accountAvatar, setAccountAvatar] = useState<string>(""),
     [ready, setReady] = useState(false);
   const [loadError, setLoadError] = useState("");
   const studentPrivate = useStudentData(role === "student");
@@ -289,6 +292,9 @@ function PlatformWorkspace({
     ])
       .then(([mine, publicData]) => {
         setRecords(mine.records || []);
+        setPlatformSettings(mine.settings || {});
+        setOrgStatus(mine.organization?.verificationStatus || "");
+        setAccountAvatar(mine.account?.avatarUrl || mine.organization?.avatarUrl || "");
         setCatalog(publicData.records as StoredRecord[]);
         setReady(true);
       })
@@ -366,16 +372,20 @@ function PlatformWorkspace({
     };
   };
   const studentName = String(
-    records.find((r) => r.kind === "student-profile")?.payload.name || "同学",
+    records.find((r) => r.kind === "student-profile")?.payload.name || studentPrivate.data.userMeta?.name || "同学",
   );
   const enterpriseName = String(
     records.find((r) => r.kind === "enterprise-profile")?.payload.name ||
       "企业工作台",
   );
+  const displayAvatar =
+    role === "student"
+      ? studentPrivate.data.userMeta?.avatarUrl || String(records.find((r) => r.kind === "student-profile")?.payload.avatarUrl || accountAvatar || "")
+      : String(records.find((r) => r.kind === "enterprise-profile")?.payload.logo || accountAvatar || "");
   return (
     <div className="platform v2">
       <aside className="side">
-        <a href="/" className="side-brand official-side-brand">
+        <a href="/" className="side-brand official-side-brand" title="返回官网首页（保持登录态）">
           <BrandLogo />
         </a>
         <WorkspaceMenu>
@@ -387,13 +397,13 @@ function PlatformWorkspace({
                 aria-current={tab === id ? "page" : undefined}
                 onClick={() => navigate(id)}
               >
-                <span>{glyph}</span>
+                <span style={{ fontSize: "12px", opacity: 0.78 }}>{glyph}</span>
                 {label}
               </button>
             ))}
           </nav>
           <div className="side-help contact-only">
-            {role === "student" && <a href="/campus">我的校园 · 星光伙伴 →</a>}
+            <a href="/">← 返回官网浏览（免重登）</a>
             <a href="mailto:ruthyanghao@hotmail.com">联系项目团队 →</a>
           </div>
           <button className="back" onClick={async () => { await fetch("/api/auth/logout", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ role }) }); location.assign("/"); }}>退出登录</button>
@@ -401,19 +411,33 @@ function PlatformWorkspace({
       </aside>
       <div className="work">
         <header className="topbar fixed-workspace-title">
-          <div className="workspace-context">
+          <div className="workspace-context" style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+            <span className="v3-avatar-circle" style={{ width: "30px", height: "30px", fontSize: "13px" }}>
+              {displayAvatar ? <img src={displayAvatar} alt="" /> : (role === "student" ? studentName : enterpriseName).slice(0, 1)}
+            </span>
             <b>
               {role === "student"
                 ? `你好，${studentName}`
                 : `你好，${enterpriseName}`}
             </b>
+            {role === "student" && studentPrivate.data.userMeta?.isStarPartner && (
+              <span className="v3-badge v3-badge-star-partner">✦ 星光伙伴</span>
+            )}
+            {role === "enterprise" && (
+              <span className={`v3-badge ${orgStatus === "verified" ? "v3-badge-official" : "v3-badge-warn"}`}>
+                {orgStatus === "verified" ? "✦ 已认证企业" : "企业资质待认证"}
+              </span>
+            )}
           </div>
-          <NotificationCenter />
-          <div
-            className="sync-dot"
-            role="img"
-            aria-label={ready ? "已同步" : "正在载入"}
-          />
+          <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+            <a href="/" className="v3-btn v3-btn-secondary v3-btn-sm">返回官网 ↗</a>
+            <NotificationCenter />
+            <div
+              className="sync-dot"
+              role="img"
+              aria-label={ready ? "已同步" : "正在载入"}
+            />
+          </div>
         </header>
         <main className="workspace">
           <PageTransition
@@ -445,6 +469,7 @@ function PlatformWorkspace({
                 initialItem={item}
                 setTab={navigate}
                 records={records}
+                settings={platformSettings}
                 save={save}
                 remove={remove}
                 upload={upload}
@@ -579,16 +604,29 @@ function StudentSpace({
         onRemoveFavorite={removeFavorite}
       />
     );
+  const studentProfileRecord = records.find((r) => r.kind === "student-profile");
   if (tab === "opportunities")
-    return <OpportunityBrowserView allJobs={allJobs} initialItem={initialItem} favorites={privateData.favorites} onNavigate={setTab} onToggleFavorite={toggleFavorite} flash={flash} />;
+    return (
+      <OpportunityBrowserView
+        allJobs={allJobs}
+        initialItem={initialItem}
+        favorites={privateData.favorites}
+        studentProfile={studentProfileRecord?.payload}
+        isStarPartner={privateData.userMeta?.isStarPartner}
+        onNavigate={setTab}
+        onToggleFavorite={toggleFavorite}
+        flash={flash}
+      />
+    );
   if (tab === "activities")
-    return <ActivityExperienceView activities={allActivities} initialItem={initialItem} profile={records.find((record) => record.kind === "student-profile")?.payload || {}} favorites={privateData.favorites} calendar={privateData.calendar} onNavigate={setTab} onToggleFavorite={toggleFavorite} onToggleReminder={async (sourceId, enabled) => { try { await setReminder(sourceId, enabled); flash(enabled ? "活动提醒已开启" : "活动提醒已关闭"); } catch (error) { flash(error instanceof Error ? error.message : "提醒设置失败"); } }} onPrivateReload={reloadPrivateData} flash={flash} />;
+    return <ActivityExperienceView activities={allActivities} initialItem={initialItem} profile={studentProfileRecord?.payload || {}} favorites={privateData.favorites} calendar={privateData.calendar} onNavigate={setTab} onToggleFavorite={toggleFavorite} onToggleReminder={async (sourceId, enabled) => { try { await setReminder(sourceId, enabled); flash(enabled ? "活动提醒已开启" : "活动提醒已关闭"); } catch (error) { flash(error instanceof Error ? error.message : "提醒设置失败"); } }} onPrivateReload={reloadPrivateData} flash={flash} />;
   if (tab === "content")
     return <LearningCenterView items={allContents} initialItem={initialItem} favorites={privateData.favorites} onNavigate={setTab} onToggleFavorite={toggleFavorite} flash={flash} />;
   return (
     <StudentProfileView
-      record={records.find((r) => r.kind === "student-profile")}
+      record={studentProfileRecord}
       experiences={privateData.experiences}
+      userMeta={privateData.userMeta}
       privateLoading={privateLoading}
       privateError={privateError}
       reloadPrivateData={reloadPrivateData}
@@ -604,6 +642,7 @@ function EnterpriseSpace({
   initialItem,
   setTab,
   records,
+  settings,
   save,
   remove,
   upload,
@@ -613,6 +652,7 @@ function EnterpriseSpace({
   initialItem?: string;
   setTab: (s: string, item?: string, preserveSearch?: boolean) => void;
   records: StoredRecord[];
+  settings?: Record<string, string>;
   save: (
     k: string,
     p: Record<string, unknown>,
@@ -631,61 +671,101 @@ function EnterpriseSpace({
   flash: (s: string) => void;
 }) {
   const positions = records.filter((r) => r.kind === "job");
-  if (tab === "overview")
-    return <EnterpriseOverview records={records} setTab={setTab} />;
-  if (tab === "positions")
-    return (
-      <EnterprisePublisher
-        kind="job"
-        title="实习项目机会"
-        desc="创建、编辑和管理企业面向学生公开的实习与项目机会。"
-        records={positions}
-        save={save}
-        remove={remove}
-        upload={upload}
-        flash={flash}
-        initialItem={initialItem}
-        tab={tab}
-        onNavigate={setTab}
-      />
-    );
-  if (tab === "activities")
-    return (
-      <EnterprisePublisher
-        kind="activity"
-        title="成长活动"
-        desc="配置活动详情，明确报名所需字段和成长认证信息，提交后由星光计划审核。"
-        records={records.filter((r) => r.kind === "activity")}
-        save={save}
-        remove={remove}
-        upload={upload}
-        flash={flash}
-        initialItem={initialItem}
-        tab={tab}
-        onNavigate={setTab}
-      />
-    );
-  if (tab === "content")
-    return (
-      <EnterprisePublisher
-        kind="content"
-        title="成长内容"
-        desc="使用模块化编辑器发布文章或视频，提交后由星光计划审核。"
-        records={records.filter((r) => r.kind === "content")}
-        save={save}
-        remove={remove}
-        upload={upload}
-        flash={flash}
-        initialItem={initialItem}
-        tab={tab}
-        onNavigate={setTab}
-      />
-    );
-  if (tab === "feedback") return <PublisherFeedbackDesk flash={flash} />;
-  if (tab === "registrations") return <><ChallengeReviewDesk scope="enterprise" /><EnterpriseRegistrations /></>;
   const enterpriseProfile = records.find(
     (record) => record.kind === "enterprise-profile",
   );
+  const companyName = String(enterpriseProfile?.payload.name || "");
+
+  if (tab === "students")
+    return (
+      <EnterpriseTalentPool
+        companyName={companyName}
+        onNavigateProfile={() => setTab("profile")}
+        flash={flash}
+      />
+    );
+  if (tab === "positions")
+    return (
+      <>
+        <EnterprisePublisher
+          kind="job"
+          title="发布实习"
+          desc="创建与管理企业实习职位（含 HR 投递邮箱），提交后经星光计划审核端审核通过即可公开展示。"
+          records={positions}
+          save={save}
+          remove={remove}
+          upload={upload}
+          flash={flash}
+          initialItem={initialItem}
+          tab={tab}
+          onNavigate={setTab}
+        />
+        <EnterpriseInternshipCertDesk
+          jobs={positions.map((p) => ({ id: p.id, title: String(p.payload.title || "实习岗位") }))}
+          flash={flash}
+        />
+      </>
+    );
+  if (tab === "activities") {
+    if (settings?.enterprise_activity_enabled === "false") {
+      return (
+        <section className="v3-surface-card" style={{ textAlign: "center", padding: "56px 24px" }}>
+          <span className="v3-badge v3-badge-neutral" style={{ margin: "0 auto" }}>COMING SOON</span>
+          <h2 style={{ margin: "10px 0 6px", fontSize: "22px", color: "#18303a" }}>企业活动发布模块 · 敬请期待</h2>
+          <p style={{ margin: "0 auto", maxWidth: "460px", fontSize: "14px", color: "#557078", lineHeight: 1.7 }}>
+            当前平台正集中升级训练营与共创营协同体验，企业自主发布活动模块暂未开放。如需与星光计划联合发起共创营，请联系项目团队。
+          </p>
+        </section>
+      );
+    }
+    return (
+      <>
+        <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: "8px" }}>
+          <button type="button" className="v3-btn v3-btn-teal-outline v3-btn-sm" onClick={() => setTab("registrations")}>
+            查看本方活动报名审核与结营认证 →
+          </button>
+        </div>
+        <EnterprisePublisher
+          kind="activity"
+          title="发布活动"
+          desc="使用公众号级图文编辑器配置训练营、共创营或企业活动，设计自定义报名表，提交审核通过后公开招募。"
+          records={records.filter((r) => r.kind === "activity")}
+          save={save}
+          remove={remove}
+          upload={upload}
+          flash={flash}
+          initialItem={initialItem}
+          tab={tab}
+          onNavigate={setTab}
+        />
+      </>
+    );
+  }
+  if (tab === "content")
+    return (
+      <>
+        <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: "8px" }}>
+          <button type="button" className="v3-btn v3-btn-secondary v3-btn-sm" onClick={() => setTab("feedback")}>
+            查看学生评论与互动管理 →
+          </button>
+        </div>
+        <EnterprisePublisher
+          kind="content"
+          title="发布内容"
+          desc="使用微信公众号级图文与视频编辑器创作行业洞察与实践干货，经审核端审核通过后公开展示。"
+          records={records.filter((r) => r.kind === "content")}
+          save={save}
+          remove={remove}
+          upload={upload}
+          flash={flash}
+          initialItem={initialItem}
+          tab={tab}
+          onNavigate={setTab}
+        />
+      </>
+    );
+  if (tab === "feedback") return <><div style={{ marginBottom: "10px" }}><button type="button" className="v3-link-btn" onClick={() => setTab("content")}>← 返回发布内容</button></div><PublisherFeedbackDesk flash={flash} /></>;
+  if (tab === "registrations") return <><div style={{ marginBottom: "10px" }}><button type="button" className="v3-link-btn" onClick={() => setTab("activities")}>← 返回发布活动</button></div><ChallengeReviewDesk scope="enterprise" /><EnterpriseRegistrations /></>;
   return (
     <EnterpriseProfile
       key={enterpriseProfile?.id || "new-enterprise-profile"}
@@ -834,7 +914,7 @@ function PublisherFeedbackDesk({ flash }: { flash: (message: string) => void }) 
   );
 }
 
-function EnterpriseOverview({
+export function EnterpriseOverview({
   records,
   setTab,
 }: {
@@ -1371,6 +1451,34 @@ function EnterpriseRegistrations() {
         desc="查看当前企业活动的学生报名，完成筛选、审核、结果记录与数据导出。"
         action={
           <div className="registration-toolbar">
+            <button
+              className="v3-btn v3-btn-teal-outline"
+              onClick={async () => {
+                const approvedIds = filteredItems.filter((r) => r.status === "approved").map((r) => r.id);
+                if (!approvedIds.length) {
+                  setNotice("当前筛选列表中暂无已通过报名的学员可完结认证");
+                  return;
+                }
+                const res = await api("/api/registrations", {
+                  method: "PATCH",
+                  headers: { "content-type": "application/json" },
+                  body: JSON.stringify({
+                    action: "complete-activity",
+                    scope: "enterprise",
+                    registrationIds: approvedIds,
+                    closeActivity: false,
+                  }),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) setNotice(data.error || "完结认证失败");
+                else {
+                  setNotice(`已为 ${data.certifiedCount || approvedIds.length} 名已通过学员点亮「✦ 星光计划官方认证」活动画像！`);
+                  load();
+                }
+              }}
+            >
+              ✦ 活动完结 · 授予已通过学员官方画像
+            </button>
             <button className="outline-btn" onClick={load}>
               刷新数据
             </button>
@@ -2070,7 +2178,7 @@ function EnterprisePublisher({
   );
 }
 
-function ContentBlockEditor({
+export function ContentBlockEditor({
   blocks,
   setBlocks,
   upload,
@@ -2907,9 +3015,9 @@ function PublishDialog({
         <div className="review-flow-strip">
           <span className="active">1 企业编辑与校验</span>
           <i>→</i>
-          <span>{kind === "job" ? "2 确认后直接发布" : "2 提交星光计划审核"}</span>
+          <span>2 提交星光计划审核端审核</span>
           <i>→</i>
-          <span>3 学生端公开展示</span>
+          <span>3 审核通过后公开展示</span>
         </div>
         <nav className="studio-steps">
           {steps.map((name, index) => (
@@ -3265,11 +3373,21 @@ function PublishDialog({
               {step === "基础信息" && kind === "activity" && <div className="full"><ChallengeEditor value={challenge} onChange={setChallenge} />{issue("challenge")}</div>}
               {((step === "基础信息" && kind === "activity") ||
                 (step === "内容编辑" && kind === "content")) && (
-                <ContentBlockEditor
-                  blocks={blocks}
-                  setBlocks={setBlocks}
-                  upload={upload}
-                />
+                <div className="full">
+                  <WeChatArticleEditor
+                    title={form.title}
+                    summary={form.summary}
+                    cover={form.cover}
+                    publisher={form.company || "合作企业"}
+                    category={form.category}
+                    dateText={form.date}
+                    placeText={form.city}
+                    blocks={blocks}
+                    onChange={setBlocks}
+                    upload={upload}
+                    showLivePreview={false}
+                  />
+                </div>
               )}
               {step === "报名设置" && (
                 <div className="full">
@@ -3364,9 +3482,7 @@ function PublishDialog({
                     </p>)}
                   </div>
                   <p className="publish-readiness-note">
-                    {kind === "job"
-                      ? "确认发布后，机会将直接进入学生端；如需调整可随时返回编辑。"
-                      : "提交后进入星光计划审核。被退回时会保留全部内容和审核意见，可修改后再次提交。"}
+                    提交后将进入星光计划审核端队列，审核通过后立即同步至官网与学生端。若被退回，将完整保留内容与修改建议。
                   </p>
                 </section>
               )}
@@ -3427,9 +3543,7 @@ function PublishDialog({
               >
                 {saving === "submit"
                   ? "正在提交…"
-                  : kind === "job"
-                    ? "确认并发布"
-                    : "提交星光计划审核"}
+                  : "提交星光计划审核"}
               </button>
             )}
           </div>
@@ -3480,13 +3594,20 @@ function EnterpriseProfile({
   const change = (k: string, v: string) => setForm((x) => ({ ...x, [k]: v }));
   const logo = async (file?: File) => {
     if (!file) return;
-    const r = await upload(file);
-    if (r?.url) change("logo", r.url);
+    const r = await upload(file, "avatar");
+    if (r?.url) {
+      change("logo", r.url);
+      await fetch("/api/auth/session", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ avatarUrl: r.url }),
+      }).catch(() => {});
+    }
   };
   const requiredChecks = [
     Boolean(form.name.trim()),
     Boolean(form.industry.trim()),
-    form.intro.trim().length >= 30,
+    form.intro.trim().length >= 20,
     Boolean(form.logo.trim()),
     Boolean(form.contactName.trim()),
     /^\S+@\S+\.\S+$/.test(form.contactEmail),
@@ -3499,7 +3620,7 @@ function EnterpriseProfile({
   const submit = async () => {
     setError("");
     if (!form.name.trim() || !form.industry.trim()) return setError("请填写企业名称与所属行业");
-    if (form.intro.trim().length < 30) return setError("企业简介至少填写 30 个字");
+    if (form.intro.trim().length < 20) return setError("企业简介至少填写 20 个字");
     if (!form.contactName.trim() || !form.contactPhone.trim() || !/^\S+@\S+\.\S+$/.test(form.contactEmail))
       return setError("请完整填写内部联系人、电话和有效邮箱");
     setSaving(true);

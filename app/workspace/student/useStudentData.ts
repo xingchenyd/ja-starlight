@@ -22,7 +22,7 @@ export type StudentCalendarEvent = {
 };
 export type StudentExperience = {
   id: string;
-  sourceType: "manual" | "platform" | "campus-appointment";
+  sourceType: "manual" | "platform" | "internship" | "official_grant" | "campus-appointment";
   sourceId?: string | null;
   category: string;
   title: string;
@@ -30,18 +30,28 @@ export type StudentExperience = {
   description: string;
   output: string;
   evidenceUrl?: string;
+  badgeLabel?: string;
   occurredAt: string;
   certified: boolean;
   isPublic: boolean;
   sortOrder: number;
 };
+export type StudentUserMeta = {
+  avatarUrl: string;
+  isStarPartner: boolean;
+  starPartnerNote: string;
+  discoverable: boolean;
+  email: string;
+  name: string;
+};
 export type StudentPrivateData = {
   favorites: StudentFavorite[];
   calendar: StudentCalendarEvent[];
   experiences: StudentExperience[];
+  userMeta?: StudentUserMeta | null;
 };
 
-const emptyData: StudentPrivateData = { favorites: [], calendar: [], experiences: [] };
+const emptyData: StudentPrivateData = { favorites: [], calendar: [], experiences: [], userMeta: null };
 
 export async function studentRequest(path: string, init: RequestInit = {}) {
   const headers = new Headers(init.headers);
@@ -70,6 +80,7 @@ export function useStudentData(enabled = true) {
         favorites: payload.favorites || [],
         calendar: payload.calendar || [],
         experiences: payload.experiences || [],
+        userMeta: payload.userMeta || null,
       });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "个人数据加载失败");
@@ -93,6 +104,7 @@ export function useStudentData(enabled = true) {
           favorites: payload.favorites || [],
           calendar: payload.calendar || [],
           experiences: payload.experiences || [],
+          userMeta: payload.userMeta || null,
         });
       })
       .catch((reason) => {

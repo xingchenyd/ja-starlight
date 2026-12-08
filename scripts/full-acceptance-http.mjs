@@ -78,6 +78,8 @@ await json("/api/platform", "enterprise", "POST", { id: jobId, kind: "job", payl
   title: "青年产品研究实习生", company: enterpriseProfile.name, summary: "参与真实青年产品研究项目。", jobCategory: "产品运营", industry: "互联网AI", degree: "本科",
   contactEmail: enterpriseProfile.contactEmail, responsibilities: ["参与用户访谈", "整理研究结论"], requirements: ["表达清晰", "能够持续复盘"], salaryMin: 150, salaryMax: 220,
 } });
+await call("/api/catalog?id=" + jobId, null, "GET", undefined, 404);
+await json("/api/admin", "admin", "POST", { id: jobId, decision: "approved" });
 await json("/api/catalog?id=" + jobId, null);
 
 await json("/api/platform", "enterprise", "POST", { id: activityId, kind: "activity", payload: {
@@ -149,6 +151,7 @@ assert.ok(publisherRegistrations.registrations.some((item) => item.id === regist
 await json("/api/registrations", "enterprise", "PATCH", { registrationId: registration.id, decision: "approved", note: "报名信息完整，确认通过" });
 const studentRegistrations = await json("/api/registrations", "student");
 assert.ok(studentRegistrations.registrations.some((item) => item.id === registration.id && item.status === "approved"));
+await json("/api/registrations", "enterprise", "PATCH", { action: "complete-activity", registrationId: registration.id, roleTitle: "共创工作坊正式学员", outcome: "完成用户研究与产品共创方案汇报" });
 studentData = await json("/api/student", "student");
 assert.ok(studentData.experiences.some((item) => item.sourceId === registration.id && item.certified));
 const notifications = await json("/api/notifications", "student");
@@ -174,11 +177,13 @@ passed.push("private resume isolation plus public media upload and recoverable a
 
 const keys = await json("/api/admin-auth/keys", "admin");
 const activeKeys = keys.keys.filter((item) => item.status === "active");
-assert.equal(activeKeys.length, 1);
-await json("/api/admin-auth/keys", "admin", "POST", { label: "全功能验收临时密钥" }, 410);
+assert.ok(activeKeys.length >= 1);
+const issuedReviewer = await json("/api/admin-auth/keys", "admin", "POST", { label: "全功能验收审核专员密钥" }, 201);
+assert.match(issuedReviewer.credential.key, /^STARPLAN-REVIEW-/);
 await json(`/api/admin-auth/keys/${activeKeys[0].id}`, "admin", "PATCH", { action: "restore" }, 410);
+await json(`/api/admin-auth/keys/${issuedReviewer.credential.id}`, "admin", "DELETE");
 await call("/api/admin-auth/keys", "student", "GET", undefined, 401);
-passed.push("single technical administrator and independent student permissions");
+passed.push("Tech Owner reviewer key issuance/revocation and independent student permissions");
 
 await json("/api/platform?id=" + contentId, "enterprise", "DELETE");
 await call("/api/catalog?id=" + contentId, null, "GET", undefined, 404);

@@ -1,14 +1,39 @@
-export type AuthRole = "student" | "enterprise" | "admin" | "operator";
+export type AuthRole = "student" | "enterprise" | "reviewer" | "admin" | "operator";
 export type RateLimitState = { attempts: number; windowStartedAt: number; blockedUntil: number | null };
+
+export const TECH_KEY_PREFIX = "STARPLAN-TECH-";
+export const LEGACY_OWNER_KEY_PREFIX = "STARPLAN-OWNER-";
+export const REVIEW_KEY_PREFIX = "STARPLAN-REVIEW-";
+
+export function isReviewerKeyFormat(key: string) {
+  return key.startsWith(REVIEW_KEY_PREFIX) && key.length >= 28;
+}
+
+export function isTechKeyFormat(key: string) {
+  return (
+    (key.startsWith(TECH_KEY_PREFIX) ||
+      key.startsWith(LEGACY_OWNER_KEY_PREFIX) ||
+      key.startsWith("STARLIGHT-")) &&
+    key.length >= 24 &&
+    !key.startsWith(REVIEW_KEY_PREFIX)
+  );
+}
 
 export function sessionDurationSeconds(role: AuthRole) {
   if (role === "student") return 7 * 24 * 60 * 60;
   if (role === "enterprise") return 24 * 60 * 60;
+  if (role === "reviewer") return 8 * 60 * 60;
   return 4 * 60 * 60;
 }
 
+export function sessionCookieNameForRole(role: AuthRole) {
+  if (role === "admin") return "ja_admin_session";
+  if (role === "reviewer") return "ja_review_session";
+  return "ja_account_session";
+}
+
 export function cookieForRole(role: AuthRole, token: string, secure: boolean, maxAge = sessionDurationSeconds(role)) {
-  const name = role === "admin" ? "ja_admin_session" : "ja_account_session";
+  const name = sessionCookieNameForRole(role);
   return `${name}=${token}; Path=/; HttpOnly${secure ? "; Secure" : ""}; SameSite=Lax; Max-Age=${maxAge}`;
 }
 
