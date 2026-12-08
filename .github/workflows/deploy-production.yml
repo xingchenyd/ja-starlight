@@ -19,13 +19,14 @@ on:
         default: true
         type: boolean
       pubkey_b64:
-        description: "Base64 PEM RSA public key to encrypt provisioned reviewer key output"
+        description: "Base64 PEM RSA public key to encrypt QR login URL and provisioned reviewer key"
         required: false
         default: ""
         type: string
 
 permissions:
   contents: read
+  checks: write
 
 jobs:
   deploy:
@@ -51,70 +52,206 @@ jobs:
           printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
           chmod 600 ~/.ssh/id_deploy
 
-      - name: Upload & atomically install verified release on Tencent Cloud
+      - name: Single-session atomic install & V3 provisioning on Tencent Cloud
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          GH_SHA: ${{ github.sha }}
           SSH_TARGET: ${{ secrets.STAR_PLAN_SSH_HOST }}
           REL_TAG: ${{ inputs.release_tag }}
+          DO_PROVISION: ${{ inputs.provision_demo }}
+          STU_PWD: ${{ secrets.STAR_PLAN_DEMO_STUDENT_PWD }}
+          ENT_PWD: ${{ secrets.STAR_PLAN_DEMO_ENTERPRISE_PWD }}
+          PUB_B64: ${{ inputs.pubkey_b64 }}
         run: |
           if [[ ! "$REL_TAG" =~ ^[a-z0-9-]{8,64}$ ]]; then
             echo "Invalid release_tag"
             exit 1
           fi
-          SSH_OPTS="-i ~/.ssh/id_deploy -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15"
-          ssh $SSH_OPTS "$SSH_TARGET" "rm -rf /tmp/star-plan-$REL_TAG && mkdir -m 700 /tmp/star-plan-$REL_TAG"
-          scp $SSH_OPTS /tmp/release-pkg/archive.part* /tmp/release-pkg/manifest.json /tmp/release-pkg/install-node-release.mjs "$SSH_TARGET:/tmp/star-plan-$REL_TAG/"
-          ssh $SSH_OPTS "$SSH_TARGET" "sudo -n /opt/node-v24.20.0-linux-x64/bin/node /tmp/star-plan-$REL_TAG/install-node-release.mjs $REL_TAG"
-          ssh $SSH_OPTS "$SSH_TARGET" "readlink /srv/star-plan/current && systemctl is-active nginx star-plan"
 
-      - name: Provision V3 4-portal test credentials & curated demo data (RSA-OAEP sealed output)
-        if: ${{ inputs.provision_demo && inputs.pubkey_b64 != '' }}
-        env:
-          SSH_TARGET: ${{ secrets.STAR_PLAN_SSH_HOST }}
-          REL_TAG: ${{ inputs.release_tag }}
-          STU_PWD: ${{ secrets.STAR_PLAN_DEMO_STUDENT_PWD }}
-          ENT_PWD: ${{ secrets.STAR_PLAN_DEMO_ENTERPRISE_PWD }}
-          PUB_B64: ${{ inputs.pubkey_b64 }}
-        run: |
-          cat << 'EOF' > /tmp/sealed-provision.mjs
-          import { execFileSync } from "node:child_process";
-          import { publicEncrypt, constants } from "node:crypto";
-          const [pubB64, stuPwd, entPwd] = process.argv.slice(2);
-          const out = execFileSync(
-            process.execPath,
-            [
-              "--experimental-sqlite",
-              "scripts/provision-v3-demo-and-accounts.mjs",
-              "http://127.0.0.1:3000",
-              "/etc/star-plan/runtime.json",
-              stuPwd,
-              entPwd,
-              "--issue-fresh-review-key",
-            ],
-            { cwd: "/srv/star-plan/current", encoding: "utf8" },
-          );
-          const parsed = JSON.parse(out);
-          const compact = JSON.stringify({
-            reviewerKey: parsed.portals.reviewer.key,
-            studentEmail: parsed.portals.student.email,
-            enterpriseEmail: parsed.portals.enterprise.email,
-            sharePath: parsed.portals.student.shareUrl ? new URL(parsed.portals.student.shareUrl).pathname : null,
-          });
-          const pubPem = Buffer.from(pubB64, "base64").toString("utf8");
-          const sealed = publicEncrypt(
-            { key: pubPem, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: "sha256" },
-            Buffer.from(compact, "utf8"),
-          );
-          console.log("SEALED_V3_PROVISION=" + sealed.toString("base64"));
+          if [[ "$DO_PROVISION" == "true" && -n "$PUB_B64" ]]; then
+            cat << 'EOF' > /tmp/release-pkg/sealed-provision.mjs
+            import { execFileSync } from "node:child_process";
+            import { readFileSync } from "node:fs";
+            import { publicEncrypt, constants } from "node:crypto";
+            import path from "node:path";
+            import { fileURLToPath } from "node:url";
+
+            const dir = path.dirname(fileURLToPath(import.meta.url));
+            const { pubB64, stuPwd, entPwd } = JSON.parse(readFileSync(path.join(dir, "provision-args.json"), "utf8"));
+            const out = execFileSync(
+              process.execPath,
+              [
+                "--experimental-sqlite",
+                "scripts/provision-v3-demo-and-accounts.mjs",
+                "http://127.0.0.1:3000",
+                "/etc/star-plan/runtime.json",
+                stuPwd,
+                entPwd,
+                "--issue-fresh-review-key",
+              ],
+              { cwd: "/srv/star-plan/current", encoding: "utf8" },
+            );
+            const parsed = JSON.parse(out);
+            const compact = JSON.stringify({
+              reviewerKey: parsed.portals.reviewer.key,
+              studentEmail: parsed.portals.student.email,
+              enterpriseEmail: parsed.portals.enterprise.email,
+              sharePath: parsed.portals.student.shareUrl ? new URL(parsed.portals.student.shareUrl).pathname : null,
+            });
+            const pubPem = Buffer.from(pubB64, "base64").toString("utf8");
+            const sealed = publicEncrypt(
+              { key: pubPem, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: "sha256" },
+              Buffer.from(compact, "utf8"),
+            );
+            console.log("SEALED_V3_PROVISION=" + sealed.toString("base64"));
           EOF
-          SSH_OPTS="-i ~/.ssh/id_deploy -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15"
-          scp $SSH_OPTS /tmp/sealed-provision.mjs "$SSH_TARGET:/tmp/star-plan-$REL_TAG/sealed-provision.mjs"
-          ssh $SSH_OPTS "$SSH_TARGET" "sudo -n /opt/node-v24.20.0-linux-x64/bin/node /tmp/star-plan-$REL_TAG/sealed-provision.mjs '$PUB_B64' '$STU_PWD' '$ENT_PWD'"
 
-      - name: Cleanup remote temporary staging folder
-        if: always()
-        env:
-          SSH_TARGET: ${{ secrets.STAR_PLAN_SSH_HOST }}
-          REL_TAG: ${{ inputs.release_tag }}
-        run: |
-          SSH_OPTS="-i ~/.ssh/id_deploy -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15"
-          ssh $SSH_OPTS "$SSH_TARGET" "rm -rf /tmp/star-plan-$REL_TAG" || true
+            node -e '
+              const fs = require("node:fs");
+              fs.writeFileSync("/tmp/release-pkg/provision-args.json", JSON.stringify({
+                pubB64: process.env.PUB_B64,
+                stuPwd: process.env.STU_PWD,
+                entPwd: process.env.ENT_PWD,
+              }), { mode: 0o600 });
+            '
+          fi
+
+          tar -cf /tmp/payload.tar -C /tmp/release-pkg .
+          ls -lh /tmp/payload.tar
+
+          cat << 'EOF' > /tmp/run-single-ssh.mjs
+          import { spawn } from "node:child_process";
+          import { createReadStream } from "node:fs";
+          import { publicEncrypt, constants } from "node:crypto";
+
+          const sshTarget = process.env.SSH_TARGET;
+          const relTag = process.env.REL_TAG;
+          const pubB64 = process.env.PUB_B64 || "";
+          const ghToken = process.env.GH_TOKEN || "";
+          const ghRepo = process.env.GH_REPO || "";
+          const ghSha = process.env.GH_SHA || "";
+
+          function sealText(plain) {
+            if (!pubB64) return null;
+            const pubPem = Buffer.from(pubB64, "base64").toString("utf8");
+            return publicEncrypt(
+              { key: pubPem, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: "sha256" },
+              Buffer.from(plain, "utf8"),
+            ).toString("base64");
+          }
+
+          async function publishCheckSummary(title, summary, status = "in_progress", conclusion = undefined) {
+            if (!ghToken || !ghRepo || !ghSha) return;
+            try {
+              const body = {
+                name: "wechat-2fa-handshake",
+                head_sha: ghSha,
+                status,
+                ...(conclusion ? { conclusion } : {}),
+                output: { title, summary },
+              };
+              await fetch(`https://api.github.com/repos/${ghRepo}/check-runs`, {
+                method: "POST",
+                headers: {
+                  Authorization: `Bearer ${ghToken}`,
+                  Accept: "application/vnd.github+json",
+                  "Content-Type": "application/json",
+                  "User-Agent": "ja-starlight-deployer",
+                },
+                body: JSON.stringify(body),
+              });
+            } catch (e) {
+              console.error("Check-run update error:", e.message);
+            }
+          }
+
+          const remoteCmd = [
+            "set -euo pipefail",
+            "echo __SSH_AUTH_READY__",
+            `REL_TAG='${relTag}'`,
+            'STAGE="/tmp/star-plan-$REL_TAG"',
+            'rm -rf "$STAGE"',
+            'mkdir -m 700 "$STAGE"',
+            "trap 'rm -rf \"$STAGE\"' EXIT",
+            'tar -xf - -C "$STAGE"',
+            'if [ "$(readlink /srv/star-plan/current || true)" != "/srv/star-plan/releases/$REL_TAG" ]; then sudo -n /opt/node-v24.20.0-linux-x64/bin/node "$STAGE/install-node-release.mjs" "$REL_TAG"; else echo "Release already active"; fi',
+            'echo "CURRENT_RELEASE=$(readlink /srv/star-plan/current)"',
+            'echo "SERVICES_ACTIVE=$(systemctl is-active nginx star-plan | tr \'\\n\' \' \')"',
+            'if [ -f "$STAGE/sealed-provision.mjs" ]; then sudo -n /opt/node-v24.20.0-linux-x64/bin/node "$STAGE/sealed-provision.mjs"; fi',
+            'curl -fsS -o /dev/null -w "VERIFY_HOME=%{http_code}\\n" -H "Host: star-plan.com" -H "X-Forwarded-Proto: https" http://127.0.0.1:3000/',
+            'curl -fsS -o /dev/null -w "VERIFY_REVIEW_LOGIN=%{http_code}\\n" -H "Host: star-plan.com" -H "X-Forwarded-Proto: https" http://127.0.0.1:3000/review-login',
+            'curl -fsS -o /dev/null -w "VERIFY_JA_LOGIN=%{http_code}\\n" -H "Host: star-plan.com" -H "X-Forwarded-Proto: https" http://127.0.0.1:3000/ja-login',
+            'curl -fsS -o /dev/null -w "VERIFY_HERO_VIDEO=%{http_code}\\n" -H "Host: star-plan.com" -H "X-Forwarded-Proto: https" http://127.0.0.1:3000/media/hero-bg.mp4',
+            "echo __DEPLOY_ALL_DONE__",
+          ].join(" && ");
+
+          const child = spawn(
+            "ssh",
+            [
+              "-T",
+              "-i",
+              `${process.env.HOME}/.ssh/id_deploy`,
+              "-o",
+              "BatchMode=yes",
+              "-o",
+              "StrictHostKeyChecking=accept-new",
+              "-o",
+              "ConnectTimeout=15",
+              "-o",
+              "ServerAliveInterval=15",
+              "-o",
+              "ServerAliveCountMax=30",
+              sshTarget,
+              remoteCmd,
+            ],
+            { stdio: ["pipe", "pipe", "pipe"] },
+          );
+
+          let authReady = false;
+          let fullOut = "";
+          let lastQr = "";
+
+          const onData = (buf) => {
+            const text = buf.toString("utf8");
+            fullOut += text;
+
+            const m = text.match(/https:\/\/up\.yd\.qcloud\.com\/qr\/\?[^\s*]+/);
+            if (m && m[0] !== lastQr) {
+              lastQr = m[0];
+              const sealedQr = sealText(lastQr);
+              console.log("Awaiting Tencent Cloud WeChat 2FA approval...");
+              if (sealedQr) {
+                console.log("SEALED_QR=" + sealedQr);
+                publishCheckSummary("Awaiting WeChat 2FA Scan", `SEALED_QR=${sealedQr}`, "in_progress");
+              }
+            }
+
+            const filtered = text
+              .split(/\r?\n/)
+              .filter((l) => !l.includes("██") && !l.includes("up.yd.qcloud.com/qr/"))
+              .join("\n");
+            if (filtered.trim()) {
+              console.log(filtered);
+            }
+
+            if (!authReady && fullOut.includes("__SSH_AUTH_READY__")) {
+              authReady = true;
+              console.log("SSH session authenticated! Streaming verified release bundle...");
+              publishCheckSummary("WeChat 2FA Approved - Installing Release", "Authenticated", "completed", "success");
+              createReadStream("/tmp/payload.tar").pipe(child.stdin);
+            }
+          };
+
+          child.stdout.on("data", onData);
+          child.stderr.on("data", onData);
+
+          child.on("close", (code) => {
+            if (code !== 0 || !fullOut.includes("__DEPLOY_ALL_DONE__")) {
+              process.exit(code || 1);
+            }
+            process.exit(0);
+          });
+          EOF
+
+          node /tmp/run-single-ssh.mjs
