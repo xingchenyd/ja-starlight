@@ -21,7 +21,15 @@ async function api(context,path,method='GET',data){const res=await context.reque
 async function nav(page,name){const toggle=page.locator('.workspace-menu-toggle');if(await toggle.isVisible()&&await toggle.getAttribute('aria-expanded')!=='true')await toggle.click();await page.getByRole('button',{name,exact:false}).first().click();}
 async function layout(page,name,width){await page.waitForTimeout(500);const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2);assert(!overflow,name+' horizontal overflow');assert.equal(await page.getByText('This page couldn’t load').count(),0);await page.screenshot({path:join(folder,`${name}-${width}.png`),fullPage:true});}
 try{
- for(let n=0;n<60;n++){try{if((await fetch(base+'/api/catalog')).ok)break}catch{}if(n===59)throw Error('runtime unavailable');await new Promise(r=>setTimeout(r,300));}
+ for (let attempt = 0; attempt < 60; attempt++) {
+   try {
+     if ((await fetch(base + '/api/catalog')).ok) break;
+   } catch {
+     // The server may still be starting.
+   }
+   if (attempt === 59) throw Error('runtime unavailable');
+   await new Promise(resolve => setTimeout(resolve, 300));
+ }
  browser=await chromium.launch({headless:true,executablePath:'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'});
  const owner=await browser.newContext(),student=await browser.newContext();
  const a=await owner.newPage(),s=await student.newPage();

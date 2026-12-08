@@ -1,48 +1,37 @@
 # 星光计划自托管运维
 
-## 部署约定
+[交接基线与当前验收](handover-20261208.md) · [系统架构](architecture.md)
 
-- 域名：`star-plan.com`，`www.star-plan.com` 重定向到主域名。
-- 当前主机：腾讯云轻量应用服务器 `81.71.71.252`，Ubuntu 24.04。
-- 应用：`/srv/star-plan/current` 指向一个不可变版本目录；Node 仅监听 `127.0.0.1:3000`。
-- 数据：`/srv/star-plan/data/app.sqlite` 与 `files/`；不要放进静态资源目录或 Git。
-- 密钥：`/etc/star-plan/runtime.json`，root:star-plan、640。AUTH_PEPPER 必须与原库匹配，不可重新生成。
-- 文件私有权限由接口校验；Nginx 不直接公开数据目录。
-- 生产环境禁止测试身份绕过；平台后台仍需要原管理员密钥。
+## 生产布局
 
-## 域名与 HTTPS 配置
+| 资源 | 当前约定 |
+|---|---|
+| 域名 | `star-plan.com`，`www.star-plan.com` 跳转至主域名 |
+| 主机 | 腾讯云轻量应用服务器，Ubuntu 24.04。通过已有授权的 SSH 用户访问，生产 Node.js 位于 `/opt/node-v24.20.0-linux-x64/bin/node` |
+| 应用 | `/srv/star-plan/current` 指向 `/srv/star-plan/releases/<发布标签>`，Node 监听 `127.0.0.1:3000` |
+| 数据 | `/srv/star-plan/data/app.sqlite`、`files/` 和 `restore-complete.json`，独立于发布目录 |
+| 私有配置 | `/etc/star-plan/runtime.json`，属主 `root:star-plan`、权限 640。恢复时必须保留生产库匹配的 `AUTH_PEPPER` |
+| Web 入口 | 80/443 由 Nginx 监听，TLS 证书使用 Certbot webroot 方式；Nginx 只反向代理应用，不直接公开数据目录 |
+| 定时备份 | `star-plan-backup.timer` 每日北京时间 03:30 启动，最多 5 分钟随机延迟 |
 
-2026-09-17 状态：root/www A 记录已生效，证书已签发（有效期至 2026-12-03），HTTPS 配置和 HTTP/www 重定向已启用。续期 dry-run（含 Nginx reload hook）成功。腾讯云轻量实例防火墙放通后，公网 HTTPS 强制解析到 `81.71.71.252` 验收通过：主页、学生登录、企业登录、后台登录均返回 200，`www` 返回 308 到主域名。首页底部同时展示并链接 `湘ICP备2026038303号-1` 与 `湘公网安备43012102001418号`。当前维护命令保留如下。
-
-DNSPod 的 `@` 和 `www` 添加 A 记录指向服务器，线路默认，TTL 默认。保留已有 MX/TXT 记录，同名冲突先核对，不直接删除。
-
-官方说明：https://docs.dnspod.cn/dns/help-a/
-
-正式切换前已再次核对旧站自导出快照后的新增业务数据和文件；除一次性导出防重放标记外，无业务差异。当前导入不是双向同步系统。正式域名上线后，应引导用户使用 `https://star-plan.com`，避免旧站继续产生新数据。
-
-确认公共 DNS 和 80/443 防火墙后，使用已安装的 Certbot：
-
-```sh
-sudo certbot certonly --webroot -w /var/www/star-plan-acme \
-  -d star-plan.com -d www.star-plan.com \
-  --email ruthyanghao@hotmail.com --agree-tos --non-interactive
-```
-
-证书成功签发后才安装 `deploy/nginx-https.conf` 到 `/etc/nginx/sites-available/star-plan`，执行 `sudo nginx -t`，通过后 reload。原 HTTP 维护配置已备份至 `/etc/nginx/star-plan-http-pre-tls.backup`，当前 HTTP 配置开放 ACME 挑战，其余跳转 HTTPS，不提供明文登录。
-
-验收证书主机名、有效期、完整链、HTTP/www 重定向、三端实际浏览器登录、私有简历下载及备案页脚，并执行 `sudo certbot renew --dry-run --run-deploy-hooks`。`deploy/certbot-reload-nginx.sh` 已安装到 `/etc/letsencrypt/renewal-hooks/deploy/star-plan-nginx`（root:root 755），续期后先检查配置再 reload Nginx；仅有 certbot.timer 不等于完成全链路续期验收。
+服务器运行时忽略测试绕过身份，正式站不应启用样例账号。技术管理员密钥、SSH 私钥、邮件服务凭据、SQLite 和备份文件通过授权的私有渠道管理。
 
 ## 日常检查
 
+在生产主机执行以下命令。交接当天的实测结果见[交接基线](handover-20261208.md#交接基线)。
+
 ```sh
-systemctl is-active star-plan
+readlink /srv/star-plan/current
+systemctl is-active nginx star-plan
 sudo journalctl -u star-plan -n 30 --no-pager
-sudo systemctl list-timers star-plan-backup.timer
+systemctl list-timers star-plan-backup.timer certbot.timer
 sudo journalctl -u star-plan-backup -n 20 --no-pager
 df -h /srv/star-plan
+sudo find /srv/star-plan/snapshots -maxdepth 2 -name backup-complete.json | sort | tail -3
+openssl s_client -connect 127.0.0.1:443 -servername star-plan.com </dev/null 2>/dev/null | openssl x509 -noout -dates -subject
 ```
 
-生产登录自检不会新增活动或报名，只生成正常会话和审计记录，并主动退出：
+可从浏览器匿名检查首页、三个目录、登录入口和页脚。生产登录自检会建立正常会话、写审计并退出，不会新增活动或报名：
 
 ```sh
 cd /srv/star-plan/current
@@ -50,51 +39,61 @@ sudo -u star-plan /opt/node-v24.20.0-linux-x64/bin/node \
   scripts/smoke-server.mjs /srv/star-plan/data /etc/star-plan/runtime.json
 ```
 
-`scripts/acceptance-http.mjs` 会写入验收活动和报名，**仅允许对独立副本使用，不得对正式数据库使用**。
+`acceptance-http.mjs`、`full-acceptance-http.mjs`、`campus-acceptance-http.mjs` 等流程脚本会写入测试数据，只在新的临时库或授权恢复副本上使用。
+
+## 正式发布
+
+从 GitHub 的干净提交构建。发布前记录 Git SHA 和上一版本标签，运行 `npm run typecheck`、`npm test` 及与改动相关的验收。以下命令在开发机仓库根目录执行，示例将 SSH 用户或主机别名保存在 `STAR_PLAN_SSH`。
+
+```sh
+git status --short
+git rev-parse HEAD
+npm ci
+npm run build:node
+STAR_PLAN_RELEASE=20261208-example
+node scripts/package-node-release.mjs "$STAR_PLAN_RELEASE"
+```
+
+打包脚本把 Node 构建、服务端、脚本和配置模板放到 `work/<标签>/`，生成分片和哈希清单。上传分片、清单以及与提交一致的安装脚本：
+
+```sh
+ssh "$STAR_PLAN_SSH" "mkdir -m 700 /tmp/star-plan-$STAR_PLAN_RELEASE"
+scp work/"$STAR_PLAN_RELEASE"/archive.part* work/"$STAR_PLAN_RELEASE"/manifest.json \
+  scripts/install-node-release.mjs "$STAR_PLAN_SSH:/tmp/star-plan-$STAR_PLAN_RELEASE/"
+ssh "$STAR_PLAN_SSH" \
+  "sudo -n /opt/node-v24.20.0-linux-x64/bin/node /tmp/star-plan-$STAR_PLAN_RELEASE/install-node-release.mjs $STAR_PLAN_RELEASE"
+```
+
+安装器验证分片、压缩包哈希与路径，执行生产快照，切换 `current` 并重启服务，再跑健康和原有记录保留检查。切换后的验收失败时安装器恢复上一代码版本。手工回退前先核对数据库迁移是否向后兼容，避免用旧代码修改新库。
+
+发布后复查应用返回、浏览器核心路径和业务数据完整性，并把提交 SHA、发布标签、包 SHA-256 和检查结果写入交接记录。上传中断时可在同一暂存目录补传完整分片；若已经进入安装并生成 `verified.tar.gz` 或释放了发布目录，先检查 `current` 和安装日志，再决定使用新标签重试。
 
 ## 备份与恢复
-
-每日北京时间 03:30 加至多 5 分钟随机延迟执行备份。手动备份：
 
 ```sh
 sudo systemctl start star-plan-backup.service
 ```
 
-快照位于 `/srv/star-plan/snapshots/<时间戳>/`。脚本使用 SQLite 在线备份，包含文件、元数据、运行密钥，校验成功才写 `backup-complete.json`。不要把未完成目录当作可恢复备份。备份目录含敏感数据，不能公开。
+快照位于 `/srv/star-plan/snapshots/<UTC 时间戳>/`。脚本用 SQLite 在线备份 API 保存数据库并复制附件、索引和运行配置，检查数据库完整性与媒体哈希后写入 `backup-complete.json`。备份目录包含隐私数据和运行密钥，按私有资源保管。
 
-空间预检查要求可用空间不少于数据/配置大小两倍加 2 GiB；不足则失败并记录日志，保留历史备份，不自动删除。**仍需定期检查磁盘并制定保留和异地备份策略；目前没有自动告警、自动清理或持续异地复制。** 单机磁盘损坏无法靠同盘快照恢复；本次原始加密导出另在本地电脑保存了一份。
+脚本要求可用空间大于数据和配置总量的两倍加 2 GiB。当前同机定时备份未实现自动清理、告警或持续异地复制。接手后应确定保留周期、定期检查空间，并验证一份异地备份可以恢复。
 
-恢复时先检查完成标记及文件校验；复制到新的私有恢复目录，使用独立端口启动并验收。确认后进入维护窗口，停止正式进程并保留当前库及其 WAL，再切换数据目录。不要覆盖运行中的 SQLite 文件，不要直接在唯一备份上启动应用。
+恢复时先校验完成标记、数据库 SHA-256 和附件文件，再复制到新建私有目录，用独立端口运行 Node 服务并完成验收。进入维护窗口后停止正式进程，保留原库及 WAL 再切换数据目录。勿直接覆盖运行中的 SQLite、在唯一备份上启动应用，或把历史迁移导出工具当作日常快照恢复命令。
 
-版本回退只切换代码软链接；如果已发生数据库迁移，必须先核对向后兼容性，不得只回退代码后假设数据兼容。
+## 域名与 HTTPS
 
-## 邮件发送配置
+DNSPod 使用 `@` 与 `www` 的 A 记录指向正式服务器。修改时核对已有解析和 MX/TXT 记录。Nginx 配置模板位于 [deploy](../deploy)，ACME 验证路径使用 `/var/www/star-plan-acme`。证书续期后，由 [reload hook](../deploy/certbot-reload-nginx.sh) 检查并重载 Nginx。
 
-找回密码邮件通过可替换的邮件适配器发送。当前生产建议使用腾讯云邮件推送 SES API，密钥只保存在 `/etc/star-plan/runtime.json`，不要写入源码、提交或前端环境。
-
-必需配置：
-
-```json
-{
-  "MAIL_PROVIDER": "tencent-ses",
-  "MAIL_FROM": "星光计划 <no-reply@mail.star-plan.com>",
-  "MAIL_REPLY_TO": "ruthyanghao@hotmail.com",
-  "TENCENT_SES_REGION": "ap-guangzhou",
-  "TENCENT_SES_SECRET_ID": "...",
-  "TENCENT_SES_SECRET_KEY": "..."
-}
+```sh
+sudo nginx -t
+systemctl list-timers certbot.timer
+sudo certbot renew --dry-run --run-deploy-hooks
 ```
 
-腾讯云邮件推送默认更推荐模板发送；如账号要求模板，需在控制台创建并审核通过“星光计划重置密码验证码”模板，并额外配置：
+修改 DNS 或防火墙后，验收域名解析、80 到 HTTPS 的跳转、`www` 到主域名的跳转、证书链、首页、登录入口及备案页脚。2026 年 9 月首次切换的证书时间已过时，后续以实际服务证书的 `notAfter` 为准。
 
-```json
-{
-  "TENCENT_SES_TEMPLATE_ID": "模板 ID"
-}
-```
+## 邮件与管理权限
 
-模板变量约定为 `code`、`expires`、`product`，例如 `{"code":"123456","expires":"10 分钟","product":"星光计划"}`。未配置模板 ID 时，系统会尝试使用腾讯云自定义 HTML 内容发送；若腾讯云返回“无自定义内容权限/必须使用模板”，按上述方式补充模板 ID 后重启服务。
+找回密码邮件由 [`lib/auth/mail.ts`](../lib/auth/mail.ts) 选择腾讯云 SES、Resend 或禁用模式。环境变量名见 [`.env.example`](../.env.example)，正式值放在私有运行配置。腾讯云模板变量为 `code`、`expires`、`product`。发信地址、SES 地域、模板和审批状态需要在对应账号核对。变更后应使用授权测试邮箱验证实际收件和找回密码流程。
 
-## 暂缓事项
-
-- 未更换密码或管理员密钥；完成正式访问验收后建议由账号持有人轮换曾用于演示的凭据。
+唯一技术管理员凭证由 `platform_owner` 指向。已有生产库中仅改种子值不能完成轮换，历史多人密钥创建、恢复接口已停用。涉及移交或轮换时先备份并按受控的服务器流程更新数据库凭证、运行配置和旧会话状态，再验证新凭证与恢复路径。项目负责人、审核员和伙伴按业务角色授权，无需获取技术管理密钥。

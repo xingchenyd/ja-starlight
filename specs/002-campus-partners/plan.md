@@ -1,5 +1,7 @@
 # 实施与迁移计划
 
+> 本文保留实施前计划。实际权限、路由、数据结构和部署见 [系统架构与实现](../../docs/architecture.md)。
+
 保留 React / Vinext、现有邮箱密码认证、SQLite/D1 语句适配器以及媒体存储适配器。新增领域模块，不重建旧账号和报名库。
 
 1. 新增 schools、school_memberships、business_grants、business_invitations、platform_owner 表及索引；旧用户及资料不迁移删除。
