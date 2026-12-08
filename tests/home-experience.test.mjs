@@ -2,26 +2,18 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-test("homepage uses content-led cinematic storytelling", async () => {
-  const [page, carousel, journey, impact, styles] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
-    readFile(new URL("../app/HomeCarousel.tsx", import.meta.url), "utf8"),
-    readFile(new URL("../app/HomeGrowthJourney.tsx", import.meta.url), "utf8"),
-    readFile(new URL("../app/HomeImpactStories.tsx", import.meta.url), "utf8"),
+test("the homepage shows the field scene immediately and pairs four journey steps with images", async () => {
+  const [markup, css, catalogCss] = await Promise.all([
+    import("../app/home-design/markup.ts").then((module) => module.homepageMarkup),
+    readFile(new URL("../app/studio-home.css", import.meta.url), "utf8"),
     readFile(new URL("../app/home-experience.css", import.meta.url), "utf8"),
   ]);
 
-  assert.match(page, /StudioHome/);
-
-
-  assert.match(carousel, /getPublicCatalog/);
-  assert.match(carousel, /6500/);
-  assert.match(carousel, /暂停轮播/);
-  assert.match(journey, /IntersectionObserver/);
-  assert.match(journey, /公开成长档案/);
-  assert.match(impact, /7500/);
-  assert.match(impact, /成长的更多可能/);
-  assert.doesNotMatch(impact, /张晨|湖南大学/);
-  assert.match(styles, /prefers-reduced-motion/);
-  assert.match(styles, /scroll-snap-type/);
+  assert.match(markup, /class="scene-media"><img src="\/media\//);
+  const steps = markup.match(/id="jSteps"[^>]*>([\s\S]*?)<\/section>/)?.[1];
+  assert.ok(steps);
+  assert.equal((steps.match(/<article class="j-step\b/g) ?? []).length, 4);
+  assert.equal((steps.match(/<div class="j-img"><img/g) ?? []).length, 4);
+  assert.match(css, /position:sticky/);
+  assert.match(catalogCss, /scroll-snap-type: x proximity/);
 });

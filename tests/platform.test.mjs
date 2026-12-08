@@ -221,13 +221,13 @@ test("growth profile focuses on resume and unified timeline", async () => {
   );
 });
 test("student interactions are persistent and permission scoped", async () => {
-  const [workspaceSource, socialApiSource] = await Promise.all([
-    readFile(new URL("../app/workspace/PlatformApp.tsx", import.meta.url), "utf8"),
+  const [readerSource, socialApiSource] = await Promise.all([
+    readFile(new URL("../app/workspace/student/ContentReader.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/api/social/route.ts", import.meta.url), "utf8"),
   ]);
-  assert.match(workspaceSource, /\/api\/social\?contentId=/);
-  assert.match(workspaceSource, /删除我的评论/);
-  assert.doesNotMatch(workspaceSource, /发布方已收到，会在后续内容中补充回应/);
+  assert.match(readerSource, /\/api\/social\?contentId=/);
+  assert.match(readerSource, /删除我的评论/);
+  assert.doesNotMatch(readerSource, /发布方已收到，会在后续内容中补充回应/);
   assert.match(socialApiSource, /CREATE TABLE IF NOT EXISTS content_likes/);
   assert.match(socialApiSource, /CREATE TABLE IF NOT EXISTS content_comments/);
   assert.match(socialApiSource, /无权管理其他发布方的评论/);
@@ -262,15 +262,17 @@ test("JA publication operations support risk checks, batch review and display co
   assert.match(adminApiSource, /仅企业活动和企业内容需要审核/);
 });
 test("commercial profile and private resume flows are explicit", async () => {
-  const [workspaceSource, platformApiSource, fileApiSource] = await Promise.all([
+  const [workspaceSource, resumeSource, platformApiSource, fileApiSource] = await Promise.all([
     readFile(new URL("../app/workspace/PlatformApp.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/workspace/student/ResumePanel.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/api/platform/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/files/route.ts", import.meta.url), "utf8"),
   ]);
   assert.match(workspaceSource, /资料完整度/);
   assert.match(workspaceSource, /内部联络信息（不在学生端公开）/);
   assert.doesNotMatch(workspaceSource, /JA HUNAN VERIFIED ORGANIZATION/);
-  assert.match(workspaceSource, /正在安全读取简历/);
+  assert.match(resumeSource, /正在处理简历/);
+  assert.match(resumeSource, /确认并更新个人资料/);
   assert.match(platformApiSource, /统一社会信用代码应为 18 位/);
   assert.match(fileApiSource, /private, no-store/);
 });
@@ -278,7 +280,7 @@ test("public discovery uses live catalog data and deep-links to exact items", as
   const [homeSource, sectionsSource, carouselSource, contentSource, workspaceSource, detailSource] = await Promise.all([
     readFile(new URL("../app/home-design/StudioHome.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/HomeSections.tsx", import.meta.url), "utf8"),
-    readFile(new URL("../app/HomeCarousel.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/home-design/motion.js", import.meta.url), "utf8"),
     readFile(new URL("../app/content/ContentCatalog.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/workspace/PlatformApp.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/opportunities/[id]/DynamicJobDetail.tsx", import.meta.url), "utf8"),
@@ -287,7 +289,7 @@ test("public discovery uses live catalog data and deep-links to exact items", as
   assert.doesNotMatch(homeSource, /12,600\+|180\+|92%|26 个机会/);
   assert.match(sectionsSource, /\/opportunities\/\$\{encodeURIComponent\(job\.id\)\}/);
   assert.match(sectionsSource, /\/activities\/\$\{encodeURIComponent\(activity\.id\)\}/);
-  assert.match(carouselSource, /record\.id/);
+  assert.match(carouselSource, /encodeURIComponent\(record\.id\)/);
   assert.match(contentSource, /\/content\/\$\{encodeURIComponent\(content\.id\)\}/);
   assert.match(workspaceSource, /initialItem/);
   assert.match(detailSource, /fetch\(`\/api\/catalog\?id=/);

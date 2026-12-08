@@ -36,16 +36,16 @@ export default function HomeSections() {
     <section className="home-live-sections" aria-labelledby="home-live-title">
       <section className="home-chapter home-opportunities">
       <div className="shell">
-        <header className="home-live-intro home-reveal">
+        <header className="home-live-intro">
           <p className="eyebrow">EXPLORE STAR PLAN</p>
           <h2 id="home-live-title">现在，机会正在发生。</h2>
           <p>从真实岗位、线下活动和成长内容，找到你的下一步。</p>
         </header>
-        <div className="home-section-head home-reveal" id="jobs">
+        <div className="home-section-head" id="jobs">
           <div><small>01 / OPPORTUNITIES</small><h2>实习项目机会</h2></div>
           <a className="home-directory-link" href="/opportunities">查看全部 <span aria-hidden="true">↗</span></a>
         </div>
-      <div className="home-job-list home-reveal" aria-label="最新实习项目机会">
+      <div className="home-job-list" aria-label="最新实习项目机会">
         {!publicJobs.length && <p className="admin-empty">暂无公开机会，欢迎企业入驻发布。</p>}
         {publicJobs.map((job) => (
           <article key={job.id}>
@@ -69,11 +69,11 @@ export default function HomeSections() {
 
       <section className="home-chapter home-activities">
       <div className="shell">
-      <div className="home-section-head home-reveal" id="events">
+      <div className="home-section-head" id="events">
         <div><small>02 / ACTIVITIES</small><h2>成长活动</h2></div>
         <a className="home-directory-link" href="/activities">查看全部 <span aria-hidden="true">↗</span></a>
       </div>
-      <div className="home-event-grid home-reveal" data-count={publicActivities.length} aria-label="最新成长活动">
+      <div className="home-event-grid" data-count={publicActivities.length} aria-label="最新成长活动">
         {!publicActivities.length && <p className="admin-empty">暂无公开活动，发布后将在这里展示。</p>}
         {publicActivities.map((activity) => (
           <a className="home-event-feature" href={`/activities/${encodeURIComponent(activity.id)}`} key={activity.id}>
@@ -92,11 +92,11 @@ export default function HomeSections() {
 
       <section className="home-chapter home-library">
       <div className="shell">
-      <div className="home-section-head home-reveal" id="content">
+      <div className="home-section-head" id="content">
         <div><small>03 / CONTENT LIBRARY</small><h2>成长内容</h2></div>
         <a className="home-directory-link" href="/content">查看全部 <span aria-hidden="true">↗</span></a>
       </div>
-      <div className="home-library-grid home-reveal" aria-label="最新成长内容">
+      <div className="home-library-grid" aria-label="最新成长内容">
         {!publicContents.length && <p className="admin-empty">暂无公开成长内容。</p>}
         {publicContents.map((content) => (
           <a className="home-library-card" href={`/content/${encodeURIComponent(content.id)}`} key={content.id}>
