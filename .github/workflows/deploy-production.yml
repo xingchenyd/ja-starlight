@@ -1,0 +1,120 @@
+name: Deploy Production Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Internal self-host release tag (e.g. 20261208-v3-four-portals)"
+        required: true
+        default: "20261208-v3-four-portals"
+        type: string
+      github_release:
+        description: "GitHub Release tag containing verified archive parts"
+        required: true
+        default: "v3.0.0-20261208"
+        type: string
+      provision_demo:
+        description: "Run idempotent V3 4-portal test account & demo data provisioner"
+        required: false
+        default: true
+        type: boolean
+      pubkey_b64:
+        description: "Base64 PEM RSA public key to encrypt provisioned reviewer key output"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download verified release assets from GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          GH_REL: ${{ inputs.github_release }}
+        run: |
+          mkdir -p /tmp/release-pkg
+          gh release download "$GH_REL" --repo "$GH_REPO" --dir /tmp/release-pkg
+          ls -lh /tmp/release-pkg
+
+      - name: Prepare SSH credentials
+        env:
+          SSH_KEY: ${{ secrets.STAR_PLAN_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+
+      - name: Upload & atomically install verified release on Tencent Cloud
+        env:
+          SSH_TARGET: ${{ secrets.STAR_PLAN_SSH_HOST }}
+          REL_TAG: ${{ inputs.release_tag }}
+        run: |
+          if [[ ! "$REL_TAG" =~ ^[a-z0-9-]{8,64}$ ]]; then
+            echo "Invalid release_tag"
+            exit 1
+          fi
+          SSH_OPTS="-i ~/.ssh/id_deploy -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15"
+          ssh $SSH_OPTS "$SSH_TARGET" "rm -rf /tmp/star-plan-$REL_TAG && mkdir -m 700 /tmp/star-plan-$REL_TAG"
+          scp $SSH_OPTS /tmp/release-pkg/archive.part* /tmp/release-pkg/manifest.json /tmp/release-pkg/install-node-release.mjs "$SSH_TARGET:/tmp/star-plan-$REL_TAG/"
+          ssh $SSH_OPTS "$SSH_TARGET" "sudo -n /opt/node-v24.20.0-linux-x64/bin/node /tmp/star-plan-$REL_TAG/install-node-release.mjs $REL_TAG"
+          ssh $SSH_OPTS "$SSH_TARGET" "readlink /srv/star-plan/current && systemctl is-active nginx star-plan"
+
+      - name: Provision V3 4-portal test credentials & curated demo data (RSA-OAEP sealed output)
+        if: ${{ inputs.provision_demo && inputs.pubkey_b64 != '' }}
+        env:
+          SSH_TARGET: ${{ secrets.STAR_PLAN_SSH_HOST }}
+          REL_TAG: ${{ inputs.release_tag }}
+          STU_PWD: ${{ secrets.STAR_PLAN_DEMO_STUDENT_PWD }}
+          ENT_PWD: ${{ secrets.STAR_PLAN_DEMO_ENTERPRISE_PWD }}
+          PUB_B64: ${{ inputs.pubkey_b64 }}
+        run: |
+          cat << 'EOF' > /tmp/sealed-provision.mjs
+          import { execFileSync } from "node:child_process";
+          import { publicEncrypt, constants } from "node:crypto";
+          const [pubB64, stuPwd, entPwd] = process.argv.slice(2);
+          const out = execFileSync(
+            process.execPath,
+            [
+              "--experimental-sqlite",
+              "scripts/provision-v3-demo-and-accounts.mjs",
+              "http://127.0.0.1:3000",
+              "/etc/star-plan/runtime.json",
+              stuPwd,
+              entPwd,
+              "--issue-fresh-review-key",
+            ],
+            { cwd: "/srv/star-plan/current", encoding: "utf8" },
+          );
+          const parsed = JSON.parse(out);
+          const compact = JSON.stringify({
+            reviewerKey: parsed.portals.reviewer.key,
+            studentEmail: parsed.portals.student.email,
+            enterpriseEmail: parsed.portals.enterprise.email,
+            sharePath: parsed.portals.student.shareUrl ? new URL(parsed.portals.student.shareUrl).pathname : null,
+          });
+          const pubPem = Buffer.from(pubB64, "base64").toString("utf8");
+          const sealed = publicEncrypt(
+            { key: pubPem, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: "sha256" },
+            Buffer.from(compact, "utf8"),
+          );
+          console.log("SEALED_V3_PROVISION=" + sealed.toString("base64"));
+          EOF
+          SSH_OPTS="-i ~/.ssh/id_deploy -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15"
+          scp $SSH_OPTS /tmp/sealed-provision.mjs "$SSH_TARGET:/tmp/star-plan-$REL_TAG/sealed-provision.mjs"
+          ssh $SSH_OPTS "$SSH_TARGET" "sudo -n /opt/node-v24.20.0-linux-x64/bin/node /tmp/star-plan-$REL_TAG/sealed-provision.mjs '$PUB_B64' '$STU_PWD' '$ENT_PWD'"
+
+      - name: Cleanup remote temporary staging folder
+        if: always()
+        env:
+          SSH_TARGET: ${{ secrets.STAR_PLAN_SSH_HOST }}
+          REL_TAG: ${{ inputs.release_tag }}
+        run: |
+          SSH_OPTS="-i ~/.ssh/id_deploy -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15"
+          ssh $SSH_OPTS "$SSH_TARGET" "rm -rf /tmp/star-plan-$REL_TAG" || true
