@@ -1,7 +1,7 @@
 /* eslint-disable @next/next/no-img-element, @next/next/no-html-link-for-pages */
 "use client";
 
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { CSSProperties, FormEvent, useEffect, useRef, useState } from "react";
 import PublicHeader from "../components/PublicHeader";
 import AnalyticsBeacon from "../components/AnalyticsBeacon";
 import { SafeCoverImg } from "../components/SafeImage";
@@ -155,7 +155,6 @@ const MARQUEE_ITEMS = [
 
 export default function StudioHome() {
   const [contactMsg, setContactMsg] = useState("");
-  const [videoPlaying, setVideoPlaying] = useState(true);
   const [ramVideoReady, setRamVideoReady] = useState(false);
   const [activePillar, setActivePillar] = useState(0);
   const [activeJourney, setActiveJourney] = useState(0);
@@ -163,10 +162,8 @@ export default function StudioHome() {
 
   const streamVideoRef = useRef<HTMLVideoElement>(null);
   const ramVideoRef = useRef<HTMLVideoElement>(null);
-  const ramActiveRef = useRef(false);
-  const userPausedRef = useRef(false);
   const scrollBarRef = useRef<HTMLDivElement>(null);
-  const videoStageRef = useRef<HTMLDivElement>(null);
+  const heroBgRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sliderRef = useRef<HTMLDivElement>(null);
   const journeyRefs = useRef<(HTMLElement | null)[]>([]);
@@ -176,7 +173,7 @@ export default function StudioHome() {
     scrollLeft: 0,
   });
 
-  // GPU-composited scroll progress & video scale via rAF (zero React re-renders during scroll)
+  // GPU-composited scroll progress & subtle full-screen background parallax via rAF (zero React re-renders during scroll)
   useEffect(() => {
     let ticking = false;
     const update = () => {
@@ -187,12 +184,9 @@ export default function StudioHome() {
       if (scrollBarRef.current) {
         scrollBarRef.current.style.transform = `scaleX(${progress})`;
       }
-      if (videoStageRef.current) {
-        const rect = videoStageRef.current.getBoundingClientRect();
-        const centerRatio =
-          1 - Math.min(1, Math.max(0, Math.abs(rect.top - window.innerHeight * 0.16) / (window.innerHeight * 0.7)));
-        const scale = 0.955 + centerRatio * 0.045;
-        videoStageRef.current.style.transform = `scale(${scale.toFixed(4)})`;
+      if (heroBgRef.current && window.scrollY <= window.innerHeight * 1.2) {
+        const ratio = Math.min(1, Math.max(0, window.scrollY / Math.max(1, window.innerHeight)));
+        heroBgRef.current.style.transform = `translate3d(0, ${(ratio * 56).toFixed(1)}px, 0) scale(${(1 + ratio * 0.045).toFixed(4)})`;
       }
     };
     const onScroll = () => {
@@ -229,26 +223,22 @@ export default function StudioHome() {
               // Ignore initial seek error
             }
           }
-          const finalizeHandoff = () => {
-            if (cancelled) return;
-            ramActiveRef.current = true;
-            setRamVideoReady(true);
-            handoffTimer = setTimeout(() => {
-              if (!cancelled && streamVideoRef.current) {
-                streamVideoRef.current.pause();
-              }
-            }, 360);
-          };
-          if (!userPausedRef.current) {
-            ramVid
-              .play()
-              .then(() => {
-                window.requestAnimationFrame(() => window.requestAnimationFrame(finalizeHandoff));
-              })
-              .catch(() => {});
-          } else {
-            finalizeHandoff();
-          }
+          ramVid
+            .play()
+            .then(() => {
+              window.requestAnimationFrame(() =>
+                window.requestAnimationFrame(() => {
+                  if (cancelled) return;
+                  setRamVideoReady(true);
+                  handoffTimer = setTimeout(() => {
+                    if (!cancelled && streamVideoRef.current) {
+                      streamVideoRef.current.pause();
+                    }
+                  }, 360);
+                }),
+              );
+            })
+            .catch(() => {});
         };
         ramVid.addEventListener("canplaythrough", onCanPlayThrough);
         ramVid.src = objectUrl;
@@ -313,17 +303,18 @@ export default function StudioHome() {
       const grad = ctx.createRadialGradient(
         width * pointer.x,
         height * pointer.y,
-        10,
+        8,
         width * pointer.x,
         height * pointer.y,
-        Math.max(width, height) * 0.42,
+        Math.max(width, height) * 0.36,
       );
-      grad.addColorStop(0, "rgba(0, 192, 202, 0.14)");
-      grad.addColorStop(0.5, "rgba(227, 226, 79, 0.07)");
-      grad.addColorStop(1, "rgba(255, 255, 255, 0)");
+      grad.addColorStop(0, "rgba(255, 244, 188, 0.11)");
+      grad.addColorStop(0.45, "rgba(116, 226, 245, 0.06)");
+      grad.addColorStop(1, "rgba(0, 0, 0, 0)");
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, width, height);
 
+      const now = performance.now() * 0.0022;
       for (let i = 0; i < nodes.length; i++) {
         const n = nodes[i];
         n.x += n.vx;
@@ -333,25 +324,16 @@ export default function StudioHome() {
 
         const px = n.x * width;
         const py = n.y * height;
+        const twinkle = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(now + i * 1.7));
 
-        for (let j = i + 1; j < nodes.length; j++) {
-          const m = nodes[j];
-          const dx = px - m.x * width;
-          const dy = py - m.y * height;
-          const dist = Math.hypot(dx, dy);
-          if (dist < 135) {
-            ctx.strokeStyle = `rgba(0, 139, 156, ${(1 - dist / 135) * 0.14})`;
-            ctx.lineWidth = 1;
-            ctx.beginPath();
-            ctx.moveTo(px, py);
-            ctx.lineTo(m.x * width, m.y * height);
-            ctx.stroke();
-          }
-        }
-
-        ctx.fillStyle = i % 5 === 0 ? "rgba(0, 139, 156, 0.45)" : "rgba(40, 95, 116, 0.28)";
+        ctx.fillStyle =
+          i % 3 === 0
+            ? `rgba(255, 243, 182, ${(0.62 * twinkle).toFixed(3)})`
+            : i % 4 === 0
+              ? `rgba(176, 240, 255, ${(0.52 * twinkle).toFixed(3)})`
+              : `rgba(255, 255, 255, ${(0.44 * twinkle).toFixed(3)})`;
         ctx.beginPath();
-        ctx.arc(px, py, n.r, 0, Math.PI * 2);
+        ctx.arc(px, py, n.r * (0.72 + twinkle * 0.35), 0, Math.PI * 2);
         ctx.fill();
       }
       raf = window.requestAnimationFrame(draw);
@@ -431,21 +413,6 @@ export default function StudioHome() {
     };
   }, []);
 
-  const toggleVideoPlay = () => {
-    const activeVid = ramActiveRef.current ? ramVideoRef.current : streamVideoRef.current;
-    if (!activeVid) return;
-    if (userPausedRef.current || activeVid.paused) {
-      userPausedRef.current = false;
-      void activeVid.play();
-      setVideoPlaying(true);
-    } else {
-      userPausedRef.current = true;
-      streamVideoRef.current?.pause();
-      ramVideoRef.current?.pause();
-      setVideoPlaying(false);
-    }
-  };
-
   const slideBy = (dir: -1 | 1) => {
     const el = sliderRef.current;
     if (!el) return;
@@ -487,39 +454,118 @@ export default function StudioHome() {
 
       <PublicHeader active="home" dark={true} />
 
-      {/* ===== 1. ANKER × MOONSHOT LUMINOUS HERO WITH EMBEDDED WIDESCREEN SHOWCASE VIDEO ===== */}
-      <section className="v3-hero v3-hero-luminous" aria-label="星光计划首屏">
+      {/* ===== 1. ANKER-STYLE EDGE-TO-EDGE FULLSCREEN BACKGROUND VIDEO HERO + POINT-PROJECTED「星光计划」 ===== */}
+      <section className="v3-hero v3-hero-cosmos-fullscreen" aria-label="星光计划首屏">
+        {/* Pure Ambient Full-Viewport Background Video (No Player Chrome, No Pause Button) */}
+        <div ref={heroBgRef} className="v3-hero-bg-media" aria-hidden="true">
+          <video
+            ref={streamVideoRef}
+            className="v3-hero-video"
+            src="/media/hero-bg.mp4"
+            poster="/media/hero-poster.jpg"
+            autoPlay
+            muted
+            loop
+            playsInline
+            preload="auto"
+          />
+          <video
+            ref={ramVideoRef}
+            className={`v3-hero-video v3-hero-video-ram ${ramVideoReady ? "is-ready" : ""}`}
+            muted
+            loop
+            playsInline
+            preload="auto"
+          />
+          <div className="v3-hero-scrim v3-hero-cosmos-scrim" />
+        </div>
+
         <canvas ref={canvasRef} className="v3-hero-canvas" aria-hidden="true" />
 
-        <div className="v3-shell v3-hero-luminous-inner">
-          <div className="v3-hero-copy-center" data-v3-reveal="">
-            <div className="v3-hero-pill-badge">
-              <span className="v3-pulse-dot" />
-              <span>STAR PLAN · 星光计划 · 青年成长与企业人才共创平台</span>
+        <div className="v3-shell v3-hero-cosmos-inner">
+          <div className="v3-hero-cosmos-center">
+            <div className="v3-starlight-crest" aria-hidden="true">
+              <span className="v3-crest-line" />
+              <span className="v3-crest-text">✦ STAR PLAN · 青年成长与企业人才共创平台 ✦</span>
+              <span className="v3-crest-line" />
             </div>
 
-            <h1>
-              让每一次真实探索，<br />
-              <span>都沉淀为可被验证的星光画像。</span>
-            </h1>
+            {/* Single-Point Optical Starlight Projection Stage for「星光计划」 */}
+            <div className="v3-starlight-projection-stage">
+              <div className="v3-singularity-point" aria-hidden="true">
+                <span className="v3-singularity-core" />
+                <span className="v3-singularity-flare-h" />
+                <span className="v3-singularity-flare-v" />
+                <span className="v3-singularity-ring" />
+              </div>
+              <div className="v3-projection-cone" aria-hidden="true" />
 
-            <p className="v3-hero-lead">
-              连接高校青年与前沿企业——汇聚一线行业洞察、100% 审核认证的企业实习、导师伴随式商业共创营，以及可一键直投 HR 的五要素官方认证作品集。
+              <h1 className="v3-starlight-brand-title" aria-label="星光计划">
+                {[
+                  { char: "星", originX: "1.74em", delay: "0.18s", glint: "left" },
+                  { char: "光", originX: "0.58em", delay: "0.11s", glint: "top" },
+                  { char: "计", originX: "-0.58em", delay: "0.11s", glint: null },
+                  { char: "划", originX: "-1.74em", delay: "0.18s", glint: "right" },
+                ].map((item) => (
+                  <span
+                    key={item.char}
+                    className="v3-star-char"
+                    style={
+                      {
+                        "--origin-x": item.originX,
+                        "--proj-delay": item.delay,
+                      } as CSSProperties
+                    }
+                  >
+                    <span className="v3-star-char-glow" aria-hidden="true">
+                      {item.char}
+                    </span>
+                    <span className="v3-star-char-face">{item.char}</span>
+                    {item.glint && (
+                      <svg
+                        className={`v3-star-glint is-${item.glint}`}
+                        viewBox="0 0 32 32"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="M16 0 C17.1 11.4 20.6 14.9 32 16 C20.6 17.1 17.1 20.6 16 32 C14.9 20.6 11.4 17.1 0 16 C11.4 14.9 14.9 11.4 16 0 Z"
+                          fill={`url(#starGlintGrad-${item.glint})`}
+                        />
+                        <defs>
+                          <radialGradient id={`starGlintGrad-${item.glint}`} cx="50%" cy="50%" r="50%">
+                            <stop offset="0%" stopColor="#ffffff" />
+                            <stop offset="45%" stopColor="#fff2b2" />
+                            <stop offset="100%" stopColor="#f5c84c" stopOpacity="0" />
+                          </radialGradient>
+                        </defs>
+                      </svg>
+                    )}
+                  </span>
+                ))}
+              </h1>
+            </div>
+
+            <p className="v3-hero-cosmos-slogan">让每一次真实探索，都闪耀可被验证的成长星光</p>
+
+            <p className="v3-hero-cosmos-lead">
+              连接高校青年与前沿企业——汇聚一线行业洞察、100% 审核认证的企业实习、导师伴随式商业共创营与五要素官方认证作品集
             </p>
 
-            <div className="v3-hero-actions">
-              <a className="v3-btn v3-btn-primary v3-btn-lg v3-btn-glow" href="#jobs-section">
+            <div className="v3-hero-actions v3-hero-cosmos-actions">
+              <a className="v3-btn v3-btn-starlight-gold v3-btn-lg" href="#jobs-section">
                 探索认证实习机会 →
               </a>
-              <a className="v3-btn v3-btn-light-glass v3-btn-lg" href="#activities-section">
+              <a className="v3-btn v3-btn-cosmos-glass v3-btn-lg" href="#activities-section">
                 训练营 / 共创营报名
               </a>
-              <a className="v3-btn v3-btn-light-outline v3-btn-lg" href="/auth/enterprise">
+              <a className="v3-btn v3-btn-cosmos-outline v3-btn-lg" href="/auth/enterprise">
                 企业合作入驻
               </a>
             </div>
+          </div>
 
-            <div className="v3-hero-kpi-strip" aria-label="平台核心价值指标">
+          <div className="v3-hero-cosmos-footer">
+            <div className="v3-hero-cosmos-kpis" aria-label="平台核心价值指标">
               <div>
                 <strong>100%</strong>
                 <span>企业资质与岗位双重审核</span>
@@ -537,56 +583,11 @@ export default function StudioHome() {
                 <span>认证企业专属高校人才库</span>
               </div>
             </div>
-          </div>
 
-          {/* Anker-Style Embedded Widescreen Showcase Video Stage (Seamless 30fps Orbital Starlight Loop) */}
-          <div ref={videoStageRef} className="v3-anker-video-stage">
-            <div className="v3-anker-video-frame">
-              <video
-                ref={streamVideoRef}
-                className="v3-anker-video"
-                src="/media/hero-bg.mp4"
-                poster="/media/hero-poster.jpg"
-                autoPlay
-                muted
-                loop
-                playsInline
-                preload="auto"
-              />
-              <video
-                ref={ramVideoRef}
-                className={`v3-anker-video v3-anker-video-ram ${ramVideoReady ? "is-ready" : ""}`}
-                muted
-                loop
-                playsInline
-                preload="auto"
-                aria-hidden="true"
-              />
-              <div className="v3-hero-scrim v3-anker-video-scrim" aria-hidden="true" />
-
-              <div className="v3-anker-video-top-badge">
-                <span>✦ STAR PLAN · 星耀苍穹 · 校企连接视界</span>
-                <button
-                  type="button"
-                  className="v3-video-toggle-btn"
-                  onClick={toggleVideoPlay}
-                  aria-label={videoPlaying ? "暂停视频" : "播放视频"}
-                >
-                  {videoPlaying ? "❚❚ 暂停" : "▶ 播放"}
-                </button>
-              </div>
-
-              <div className="v3-anker-video-ambient-bar">
-                <div>
-                  <strong>✦ 聚微光成星河</strong>
-                  <span>每一段经真实商业历练验证的青年探索，都在点亮通往产业前沿的航线</span>
-                </div>
-                <div className="v3-anker-video-ambient-pills">
-                  <i>青年成长画像</i>
-                  <i>认证企业共创</i>
-                </div>
-              </div>
-            </div>
+            <a className="v3-hero-scroll-cue" href="#matrix-section" aria-label="向下探索平台能力">
+              <span>向下探索</span>
+              <i aria-hidden="true">↓</i>
+            </a>
           </div>
         </div>
       </section>
