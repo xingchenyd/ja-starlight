@@ -1,4 +1,3 @@
-/* eslint-disable @next/next/no-img-element */
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
@@ -6,6 +5,7 @@ import { mergeCatalogRecords, type PublicCatalogRecord } from "../../lib/catalog
 import { getPublicCatalog } from "../../lib/catalog/client-catalog";
 import { activities, type Activity } from "../data";
 import { catalogFilterUrl, parseCatalogFilters } from "../../lib/catalog/catalog-url";
+import { SafeCoverImg } from "../components/SafeImage";
 
 const primaryCampCategories = ["全部活动", "训练营", "共创营", "企业命题", "主题工作坊", "企业参访", "创新竞赛", "商业实践"];
 
@@ -127,7 +127,7 @@ export default function ActivityCatalog({ initialQuery, initialCategory }: { ini
         {shown.map((act) => (
           <a key={act.id} href={`/activities/${encodeURIComponent(act.id)}`} className="v3-surface-card" style={{ padding: 0, overflow: "hidden", gap: 0 }}>
             <div style={{ position: "relative", aspectRatio: "16 / 9", background: "#eef3f4" }}>
-              <img src={act.cover || "/media/ja-competition.jpg"} alt={act.title} style={{ width: "100%", height: "100%", objectFit: "cover" }} loading="lazy" />
+              <SafeCoverImg src={act.cover} seed={act.title || act.id} alt={act.title} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
               <span className="v3-badge v3-badge-official" style={{ position: "absolute", top: "10px", left: "10px", background: "rgba(255,255,255,0.95)" }}>
                 {act.category || "训练营"}
               </span>

@@ -36,7 +36,7 @@ const coreSchema = [
   "CREATE TABLE IF NOT EXISTS student_calendar_events (id TEXT PRIMARY KEY, student_id TEXT NOT NULL, source_type TEXT NOT NULL DEFAULT 'activity', source_id TEXT NOT NULL, title TEXT NOT NULL, start_at TEXT, end_at TEXT, reminder_at TEXT, reminder_enabled INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL DEFAULT 'active', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
   "CREATE TABLE IF NOT EXISTS student_experiences (id TEXT PRIMARY KEY, student_id TEXT NOT NULL, source_type TEXT NOT NULL DEFAULT 'manual', source_id TEXT, category TEXT NOT NULL, title TEXT NOT NULL, role TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', output TEXT NOT NULL DEFAULT '', evidence_url TEXT NOT NULL DEFAULT '', evidence_asset_key TEXT NOT NULL DEFAULT '', badge_label TEXT NOT NULL DEFAULT '', occurred_at TEXT NOT NULL, certified INTEGER NOT NULL DEFAULT 0, is_public INTEGER NOT NULL DEFAULT 1, sort_order INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
   "CREATE TABLE IF NOT EXISTS student_profile_shares (id TEXT PRIMARY KEY, student_id TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'active', expires_at TEXT NOT NULL, revoked_at TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
-  "CREATE TABLE IF NOT EXISTS activity_registrations (id TEXT PRIMARY KEY, activity_id TEXT NOT NULL, activity_title TEXT NOT NULL, student_owner_id TEXT NOT NULL, publisher_owner_id TEXT NOT NULL, answers TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', review_note TEXT NOT NULL DEFAULT '', reviewed_at TEXT, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, cancelled_at TEXT, attendance_status TEXT NOT NULL DEFAULT 'unconfirmed', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+  "CREATE TABLE IF NOT EXISTS activity_registrations (id TEXT PRIMARY KEY, activity_id TEXT NOT NULL, activity_title TEXT NOT NULL, student_owner_id TEXT NOT NULL, publisher_owner_id TEXT NOT NULL, answers TEXT NOT NULL, form_snapshot TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'pending', review_note TEXT NOT NULL DEFAULT '', reviewed_at TEXT, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, cancelled_at TEXT, attendance_status TEXT NOT NULL DEFAULT 'unconfirmed', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
   "CREATE TABLE IF NOT EXISTS internship_applications (id TEXT PRIMARY KEY, job_id TEXT NOT NULL, job_title TEXT NOT NULL, company_name TEXT NOT NULL, enterprise_id TEXT NOT NULL, student_id TEXT NOT NULL, student_email TEXT NOT NULL, student_name TEXT NOT NULL DEFAULT '', role_title TEXT NOT NULL DEFAULT '实习生', status TEXT NOT NULL DEFAULT 'applied', outcome_note TEXT NOT NULL DEFAULT '', evidence_url TEXT NOT NULL DEFAULT '', certified_at TEXT, certified_by TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
   "CREATE TABLE IF NOT EXISTS analytics_events (id INTEGER PRIMARY KEY AUTOINCREMENT, event_type TEXT NOT NULL DEFAULT 'page_view', target_type TEXT NOT NULL DEFAULT 'page', target_id TEXT NOT NULL DEFAULT '', visitor_hash TEXT NOT NULL DEFAULT '', actor_role TEXT NOT NULL DEFAULT 'guest', path TEXT NOT NULL DEFAULT '/', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
   "CREATE TABLE IF NOT EXISTS platform_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_by TEXT NOT NULL DEFAULT 'system', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
@@ -103,6 +103,12 @@ export async function ensureCoreSchema() {
   const expColNames = new Set(expColumns.results.map((row) => String(row.name)));
   if (!expColNames.has("badge_label")) {
     await env.DB.prepare("ALTER TABLE student_experiences ADD COLUMN badge_label TEXT NOT NULL DEFAULT ''").run();
+  }
+
+  const regColumns = await env.DB.prepare("PRAGMA table_info(activity_registrations)").all();
+  const regColNames = new Set(regColumns.results.map((row) => String(row.name)));
+  if (!regColNames.has("form_snapshot")) {
+    await env.DB.prepare("ALTER TABLE activity_registrations ADD COLUMN form_snapshot TEXT NOT NULL DEFAULT '[]'").run();
   }
 
   const columns = await env.DB.prepare("PRAGMA table_info(workspace_records)").all();

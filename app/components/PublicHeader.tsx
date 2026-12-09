@@ -2,6 +2,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { SafeAvatarImg } from "./SafeImage";
 
 type PortalSession = {
   role: "student" | "enterprise" | "reviewer" | "admin";
@@ -99,7 +100,14 @@ export default function PublicHeader({
                 onClick={() => setMenuOpen((v) => !v)}
               >
                 <span className="v3-avatar-circle">
-                  {activePortal.avatarUrl ? (
+                  {activePortal.role === "student" || activePortal.role === "enterprise" ? (
+                    <SafeAvatarImg
+                      kind={activePortal.role}
+                      src={activePortal.avatarUrl}
+                      seed={activePortal.name || activePortal.email}
+                      alt={activePortal.name}
+                    />
+                  ) : activePortal.avatarUrl ? (
                     <img src={activePortal.avatarUrl} alt={activePortal.name} />
                   ) : (
                     <b>{(activePortal.name || "星").slice(0, 1)}</b>

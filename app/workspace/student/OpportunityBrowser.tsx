@@ -1,10 +1,10 @@
-/* eslint-disable @next/next/no-img-element */
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
 import { SidePanel } from "../../components/ui";
 import FavoriteButton from "../../components/catalog/FavoriteButton";
 import SmartEmailApplyModal from "../../components/SmartEmailApplyModal";
+import { SafeAvatarImg } from "../../components/SafeImage";
 import type { Job } from "../../data";
 import {
   defaultStudentOpportunityFilters,
@@ -217,8 +217,8 @@ export default function OpportunityBrowser({
       <div style={{ display: "grid", gap: "12px" }}>
         {shown.map((job) => (
           <article key={job.id} className="v3-surface-card" style={{ padding: "18px 20px", display: "grid", gridTemplateColumns: "50px 1.25fr 1.5fr auto", gap: "16px", alignItems: "center" }}>
-            <div className="v3-job-logo" style={{ background: job.logoUrl ? "#fff" : "#22404d" }}>
-              {job.logoUrl ? <img src={job.logoUrl} alt={job.company} /> : String(job.logo || job.company || "企").slice(0, 2)}
+            <div className="v3-job-logo" style={{ background: "transparent" }}>
+              <SafeAvatarImg kind="enterprise" src={job.logoUrl} seed={job.company} alt={job.company} />
             </div>
             <div>
               <div style={{ display: "flex", gap: "8px", alignItems: "center", marginBottom: "4px" }}>

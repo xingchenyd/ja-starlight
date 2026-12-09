@@ -1,7 +1,8 @@
-/* eslint-disable @next/next/no-img-element */
 "use client";
 
 import { useMemo, useState } from "react";
+import { SafeAvatarImg } from "../../components/SafeImage";
+import TechAvatarPicker from "../../components/TechAvatarPicker";
 import { Dialog } from "../../components/ui";
 import ResumePanel, { type StudentProfileForm } from "./ResumePanel";
 import StudentSharePanel from "./StudentSharePanel";
@@ -92,6 +93,7 @@ export default function StudentProfile({
   const [editingResume, setEditingResume] = useState(false);
   const [savingResume, setSavingResume] = useState(false);
   const [avatarBusy, setAvatarBusy] = useState(false);
+  const [presetPickerOpen, setPresetPickerOpen] = useState(false);
 
   // Portrait modal state
   const [portraitOpen, setPortraitOpen] = useState(false);
@@ -132,23 +134,36 @@ export default function StudentProfile({
     }
   };
 
+  const applyAvatarUrl = async (url: string) => {
+    await fetch("/api/auth/session", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ avatarUrl: url }),
+    });
+    if (record?.id || profile.name) {
+      await saveRecord({ ...record?.payload, ...profile, avatarUrl: url }, record?.id);
+    }
+    reloadPrivateData();
+    flash("个人头像已更新，官网右上角与个人主页将同步显示");
+  };
+
   const handleAvatarUpload = async (file?: File) => {
     if (!file) return;
     setAvatarBusy(true);
     try {
       const res = await upload(file, "avatar");
       if (res?.url) {
-        await fetch("/api/auth/session", {
-          method: "PATCH",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ avatarUrl: res.url }),
-        });
-        if (record?.id || profile.name) {
-          await saveRecord({ ...record?.payload, ...profile, avatarUrl: res.url }, record?.id);
-        }
-        reloadPrivateData();
-        flash("个人头像已更新，官网右上角与个人主页将同步显示");
+        await applyAvatarUrl(res.url);
       }
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const handleSelectPresetAvatar = async (url: string) => {
+    setAvatarBusy(true);
+    try {
+      await applyAvatarUrl(url);
     } finally {
       setAvatarBusy(false);
     }
@@ -275,7 +290,7 @@ export default function StudentProfile({
           <section className="v3-surface-card">
             <div className="v3-avatar-uploader">
               <div className="v3-avatar-large">
-                {profile.avatarUrl ? <img src={profile.avatarUrl} alt={profile.name || "头像"} /> : (profile.name || "星").slice(0, 1)}
+                <SafeAvatarImg kind="student" src={profile.avatarUrl} seed={profile.name || profile.email} alt={profile.name || "头像"} />
               </div>
               <div style={{ flex: 1 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
@@ -285,12 +300,32 @@ export default function StudentProfile({
                 <p style={{ margin: "4px 0 10px", fontSize: "13px", color: "#4e6872" }}>
                   {[profile.school, profile.major, profile.grade].filter(Boolean).join(" · ") || "完善院校与年级信息，让认证企业更快发现你"}
                 </p>
-                <label className="v3-btn v3-btn-secondary v3-btn-sm" style={{ cursor: "pointer" }}>
-                  {avatarBusy ? "正在上传…" : "上传 / 更换头像"}
-                  <input hidden type="file" accept="image/jpeg,image/png,image/webp" disabled={avatarBusy} onChange={(e) => handleAvatarUpload(e.target.files?.[0])} />
-                </label>
+                <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="v3-btn v3-btn-teal-outline v3-btn-sm"
+                    disabled={avatarBusy}
+                    onClick={() => setPresetPickerOpen((v) => !v)}
+                  >
+                    {presetPickerOpen ? "收起内置头像" : "选择内置科技头像"}
+                  </button>
+                  <label className="v3-btn v3-btn-secondary v3-btn-sm" style={{ cursor: "pointer" }}>
+                    {avatarBusy ? "正在保存…" : "上传自定义图片"}
+                    <input hidden type="file" accept="image/jpeg,image/png,image/webp" disabled={avatarBusy} onChange={(e) => handleAvatarUpload(e.target.files?.[0])} />
+                  </label>
+                </div>
               </div>
             </div>
+
+            {presetPickerOpen && (
+              <TechAvatarPicker
+                kind="student"
+                value={profile.avatarUrl}
+                disabled={avatarBusy}
+                compact={true}
+                onSelect={handleSelectPresetAvatar}
+              />
+            )}
 
             <div style={{ padding: "10px 12px", borderRadius: "6px", background: "#f5f8f9", border: "1px solid #d7e2e5", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px" }}>
               <div>

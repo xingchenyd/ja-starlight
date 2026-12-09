@@ -665,7 +665,7 @@ function GovernanceConsoleInner({
   return (
     <div className="v3-console-shell">
       <aside className={`v3-console-sidebar ${isTechPortal ? "is-tech" : ""}`}>
-        <a href="/" className="side-brand" title="返回官网首页（保持登录态）">
+        <a href="/" className="side-brand" title="返回官网首页">
           <BrandLogo />
         </a>
 
@@ -711,7 +711,7 @@ function GovernanceConsoleInner({
 
           <div style={{ display: "grid", gap: "8px", paddingTop: "12px", borderTop: "1px solid rgba(153,217,223,0.14)" }}>
             <a href="/" className="v3-btn v3-btn-ghost-dark v3-btn-sm" style={{ justifyContent: "flex-start" }}>
-              ← 返回官网浏览（免重登）
+              ← 返回官网
             </a>
             <button type="button" className="v3-btn v3-btn-ghost-dark v3-btn-sm" style={{ justifyContent: "flex-start", color: "#f65f4e" }} onClick={handleLogout}>
               退出当前后台会话

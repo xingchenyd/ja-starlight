@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { ensureCoreSchema, requireStaff, requireVerifiedEnterprise } from "../../../db/runtime";
+import { resolveStudentAvatar } from "../../../lib/avatars";
 
 type RawStudentRow = {
   id: string;
@@ -92,7 +93,7 @@ export async function GET(request: Request) {
     const skills = skillsRaw.split(/[,，、]/).map((s) => s.trim()).filter(Boolean);
     const awards = String(profile.awards || "").trim();
     const contactEmail = String(profile.email || u.email || "").trim();
-    const avatarUrl = String(u.avatarUrl || profile.avatarUrl || "").trim();
+    const avatarUrl = resolveStudentAvatar(String(u.avatarUrl || profile.avatarUrl || "").trim(), name || u.id);
     const portraits = (byStudent.get(u.id) || []).map((p) => ({
       id: p.id,
       sourceType: p.sourceType,

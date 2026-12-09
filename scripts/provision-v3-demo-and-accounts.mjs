@@ -110,10 +110,12 @@ await requestJson("/api/platform", "student", "POST", {
     awards: "2026 星光计划青年共创营优秀结营学员、全国大学生计算机设计大赛省级一等奖",
     phone: "13800138000",
     email: studentEmail,
+    avatarUrl: "/media/avatars/stu-01.svg",
     discoverable: true,
   },
 });
 await requestJson("/api/auth/session", "student", "PATCH", {
+  avatarUrl: "/media/avatars/stu-01.svg",
   discoverable: true,
 });
 
@@ -186,6 +188,8 @@ await requestJson("/api/platform", "enterprise", "POST", {
     industry: "互联网AI",
     city: "长沙 · 岳麓山大学科技城",
     website: "https://star-plan.com",
+    logo: "/media/avatars/ent-01.svg",
+    logoUrl: "/media/avatars/ent-01.svg",
     creditCode: "91430100MA4STARV3X",
     contactName: "陈卓（校园招聘负责人）",
     contactPhone: "13900139000",
@@ -266,6 +270,7 @@ await requestJson("/api/platform", "enterprise", "POST", {
   payload: {
     title: "AI 产品策划与用户研究实习生",
     company: "星澜数智科技（长沙）有限公司",
+    logoUrl: "/media/avatars/ent-01.svg",
     jobCategory: "产品运营",
     industry: "互联网AI",
     city: "长沙（支持混合办公）",

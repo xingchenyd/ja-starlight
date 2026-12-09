@@ -1,7 +1,10 @@
 /* eslint-disable @next/next/no-img-element, @next/next/no-html-link-for-pages, jsx-a11y/media-has-caption */
 "use client";
 import BrandLogo from "../components/BrandLogo";
+import { SafeAvatarImg, SafeCoverImg } from "../components/SafeImage";
+import TechAvatarPicker from "../components/TechAvatarPicker";
 import WorkspaceMenu from "../components/ui/WorkspaceMenu";
+import { JA_OFFICIAL_COVERS, resolveEnterpriseLogo } from "../../lib/avatars";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PageTransition, runViewTransition, type TransitionDirection } from "../components/motion";
 import { SidePanel, ToastProvider, useToast } from "../components/ui";
@@ -385,7 +388,7 @@ function PlatformWorkspace({
   return (
     <div className="platform v2">
       <aside className="side">
-        <a href="/" className="side-brand official-side-brand" title="返回官网首页（保持登录态）">
+        <a href="/" className="side-brand official-side-brand" title="返回官网首页">
           <BrandLogo />
         </a>
         <WorkspaceMenu>
@@ -403,7 +406,7 @@ function PlatformWorkspace({
             ))}
           </nav>
           <div className="side-help contact-only">
-            <a href="/">← 返回官网浏览（免重登）</a>
+            <a href="/">← 返回官网</a>
             <a href="mailto:ruthyanghao@hotmail.com">联系项目团队 →</a>
           </div>
           <button className="back" onClick={async () => { await fetch("/api/auth/logout", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ role }) }); location.assign("/"); }}>退出登录</button>
@@ -413,7 +416,12 @@ function PlatformWorkspace({
         <header className="topbar fixed-workspace-title">
           <div className="workspace-context" style={{ display: "flex", alignItems: "center", gap: "10px" }}>
             <span className="v3-avatar-circle" style={{ width: "30px", height: "30px", fontSize: "13px" }}>
-              {displayAvatar ? <img src={displayAvatar} alt="" /> : (role === "student" ? studentName : enterpriseName).slice(0, 1)}
+              <SafeAvatarImg
+                kind={role}
+                src={displayAvatar}
+                seed={role === "student" ? studentName : enterpriseName}
+                alt={role === "student" ? studentName : enterpriseName}
+              />
             </span>
             <b>
               {role === "student"
@@ -2112,16 +2120,20 @@ function EnterprisePublisher({
                   r.payload.coverType === "video" ? (
                     <video src={String(r.payload.cover)} muted />
                   ) : (
-                    <img src={String(r.payload.cover)} alt={String(r.payload.title || "发布内容封面")} />
+                    <SafeCoverImg
+                      src={String(r.payload.cover)}
+                      seed={String(r.payload.title || r.id)}
+                      alt={String(r.payload.title || "发布内容封面")}
+                    />
                   )
+                ) : kind !== "job" ? (
+                  <SafeCoverImg
+                    src=""
+                    seed={String(r.payload.title || r.id)}
+                    alt={String(r.payload.title || "发布内容封面")}
+                  />
                 ) : (
-                  <div className="record-symbol">
-                    {kind === "job"
-                      ? "JOB"
-                      : kind === "activity"
-                        ? "EVENT"
-                        : "STORY"}
-                  </div>
+                  <div className="record-symbol">JOB</div>
                 )}
                 <div>
                   <small>
@@ -3123,22 +3135,49 @@ function PublishDialog({
                     {issue("summary")}
                   </label>
                   {kind === "content" && (
-                    <label
-                      className={`media-upload full ${errors.cover ? "has-error" : ""}`}
-                    >
+                    <div className={`media-upload full ${errors.cover ? "has-error" : ""}`}>
                       <span>展示封面 *</span>
-                      <input
-                        type="file"
-                        accept="image/*,video/mp4,video/webm"
-                        onChange={(e) => media(e.target.files?.[0])}
-                      />
-                      <span className="media-upload-state">
+                      <label style={{ display: "inline-block", marginTop: "6px", cursor: "pointer" }} className="v3-btn v3-btn-secondary v3-btn-sm">
+                        上传本地封面图 / 视频
+                        <input
+                          hidden
+                          type="file"
+                          accept="image/*,video/mp4,video/webm"
+                          onChange={(e) => media(e.target.files?.[0])}
+                        />
+                      </label>
+                      <span className="media-upload-state" style={{ display: "block", marginTop: "6px" }}>
                         {form.cover
-                          ? `✓ ${form.coverType === "video" ? "视频" : "图片"}上传成功，可在右侧预览`
-                          : "上传 16:9 图片或 MP4/WebM 视频"}
+                          ? `✓ 已设置封面（${form.coverType === "video" ? "视频" : "图片"}），可在右侧实时预览`
+                          : "可上传 16:9 图片/视频，或直接从下方青年成就官方实景图库一键选用"}
                       </span>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(112px, 1fr))", gap: "8px", marginTop: "10px" }}>
+                        {JA_OFFICIAL_COVERS.map((preset) => {
+                          const active = form.cover === preset.url;
+                          return (
+                            <button
+                              key={preset.id}
+                              type="button"
+                              onClick={() => setForm((v) => ({ ...v, cover: preset.url, coverType: "image" }))}
+                              style={{
+                                padding: "4px",
+                                borderRadius: "8px",
+                                border: active ? "2px solid #00a0af" : "1px solid #d5e2e6",
+                                background: active ? "#eef9fa" : "#fff",
+                                cursor: "pointer",
+                                textAlign: "left",
+                              }}
+                            >
+                              <img src={preset.url} alt={preset.label} style={{ width: "100%", height: "54px", objectFit: "cover", borderRadius: "5px", display: "block" }} />
+                              <small style={{ display: "block", fontSize: "11px", color: active ? "#007a8c" : "#385561", fontWeight: active ? 700 : 500, marginTop: "4px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                                {active ? `✓ ${preset.label}` : preset.label}
+                              </small>
+                            </button>
+                          );
+                        })}
+                      </div>
                       {issue("cover")}
-                    </label>
+                    </div>
                   )}
                   {kind === "job" && (
                     <>
@@ -3575,13 +3614,14 @@ function EnterpriseProfile({
   } | null>;
 }) {
   const old = record?.payload || {};
+  const initialLogo = String(old.logo || old.logoUrl || "");
   const [form, setForm] = useState({
     name: String(old.name || ""),
     industry: String(old.industry || ""),
     city: String(old.city || "长沙"),
     intro: String(old.intro || ""),
     website: String(old.website || ""),
-    logo: String(old.logo || ""),
+    logo: initialLogo,
     creditCode: String(old.creditCode || ""),
     companySize: String(old.companySize || ""),
     address: String(old.address || ""),
@@ -3592,23 +3632,27 @@ function EnterpriseProfile({
   const [saving, setSaving] = useState(false),
     [error, setError] = useState("");
   const change = (k: string, v: string) => setForm((x) => ({ ...x, [k]: v }));
+  const effectiveLogo = resolveEnterpriseLogo(form.logo, form.name || "企业");
+  const syncSessionAvatar = async (url: string) => {
+    change("logo", url);
+    await fetch("/api/auth/session", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ avatarUrl: url }),
+    }).catch(() => {});
+  };
   const logo = async (file?: File) => {
     if (!file) return;
     const r = await upload(file, "avatar");
     if (r?.url) {
-      change("logo", r.url);
-      await fetch("/api/auth/session", {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ avatarUrl: r.url }),
-      }).catch(() => {});
+      await syncSessionAvatar(r.url);
     }
   };
   const requiredChecks = [
     Boolean(form.name.trim()),
     Boolean(form.industry.trim()),
     form.intro.trim().length >= 20,
-    Boolean(form.logo.trim()),
+    Boolean(effectiveLogo),
     Boolean(form.contactName.trim()),
     /^\S+@\S+\.\S+$/.test(form.contactEmail),
     Boolean(form.contactPhone.trim()),
@@ -3624,7 +3668,11 @@ function EnterpriseProfile({
     if (!form.contactName.trim() || !form.contactPhone.trim() || !/^\S+@\S+\.\S+$/.test(form.contactEmail))
       return setError("请完整填写内部联系人、电话和有效邮箱");
     setSaving(true);
-    const id = await save("enterprise-profile", { ...form, region: "湖南" }, record?.id);
+    const chosenLogo = form.logo.trim() || effectiveLogo;
+    const id = await save("enterprise-profile", { ...form, logo: chosenLogo, logoUrl: chosenLogo, region: "湖南" }, record?.id);
+    if (id) {
+      await syncSessionAvatar(chosenLogo);
+    }
     setSaving(false);
     if (!id) setError("企业资料保存失败，请检查后重试");
   };
@@ -3632,8 +3680,8 @@ function EnterpriseProfile({
     <>
       <Title
         eyebrow="HUNAN COMPANY PROFILE"
-        title="企业资料"
-        desc=""
+        title="企业资料与品牌标识"
+        desc="维护企业对外主页名片，可直接选用内置科技感企业徽标或上传自定义品牌 Logo。"
         action={
           <button
             className="primary-btn"
@@ -3646,13 +3694,13 @@ function EnterpriseProfile({
       />
       <div className="enterprise-profile-editor">
         <section>
-          {form.logo ? (
-            <img src={form.logo} alt={`${form.name || "企业"} logo`} />
-          ) : (
-            <div className="enterprise-logo-placeholder" aria-label="尚未上传企业 Logo">
-              企业 Logo
-            </div>
-          )}
+          <SafeAvatarImg
+            kind="enterprise"
+            src={effectiveLogo}
+            seed={form.name || "企业"}
+            alt={`${form.name || "企业"} logo`}
+            style={{ width: "84px", height: "84px", borderRadius: "18px", objectFit: "cover" }}
+          />
           <small>PUBLIC COMPANY PROFILE PREVIEW</small>
           <h1>{form.name || "填写企业名称"}</h1>
           <h2>{form.industry || "选择所属行业"}</h2>
@@ -3674,6 +3722,26 @@ function EnterpriseProfile({
             <i><em style={{ width: `${completeness}%` }} /></i>
           </div>
           {error && <p className="form-error">{error}</p>}
+          <div className="media-upload" style={{ display: "grid", gap: "8px" }}>
+            <span style={{ fontWeight: 600, color: "#18303a" }}>企业品牌徽标 / Logo（支持内置科技徽标或自定义上传）</span>
+            <TechAvatarPicker
+              kind="enterprise"
+              value={effectiveLogo}
+              disabled={saving}
+              onSelect={(url) => {
+                void syncSessionAvatar(url);
+              }}
+            />
+            <label className="v3-btn v3-btn-secondary v3-btn-sm" style={{ width: "fit-content", cursor: "pointer", marginTop: "4px" }}>
+              上传自定义企业 Logo
+              <input
+                hidden
+                type="file"
+                accept="image/*"
+                onChange={(e) => logo(e.target.files?.[0])}
+              />
+            </label>
+          </div>
           <label>
             企业名称
             <input
@@ -3729,14 +3797,6 @@ function EnterpriseProfile({
               type="url"
               value={form.website}
               onChange={(e) => change("website", e.target.value)}
-            />
-          </label>
-          <label className="media-upload">
-            替换企业 Logo
-            <input
-              type="file"
-              accept="image/*"
-              onChange={(e) => logo(e.target.files?.[0])}
             />
           </label>
         </form>

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160">
+  <defs>
+    <linearGradient id="ebg4" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#1c2536"/><stop offset="100%" stop-color="#285f74"/></linearGradient>
+  </defs>
+  <rect width="160" height="160" rx="32" fill="url(#ebg4)"/>
+  <circle cx="80" cy="80" r="48" fill="none" stroke="#99d9df" stroke-width="2.5" stroke-dasharray="10 6"/>
+  <polygon points="80,26 93,67 134,80 93,93 80,134 67,93 26,80 67,67" fill="#e3e24f"/>
+  <polygon points="80,46 87,73 114,80 87,87 80,114 73,87 46,80 73,73" fill="#00c0ca"/>
+  <circle cx="80" cy="80" r="7" fill="#ffffff"/>
+</svg>

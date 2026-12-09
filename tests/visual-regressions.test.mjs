@@ -16,7 +16,7 @@ test("homepage dark hero video scrim and live filter bar render standardized con
     readFile(new URL("../app/enterprise-v3.css", import.meta.url), "utf8").then(compact),
   ]);
 
-  assert.match(page, /className="v3-hero-video"/);
+  assert.match(page, /className="[^"]*v3-(hero|anker)-video[^"]*"/);
   assert.match(sections, /className="v3-search-box"/);
   assert.match(css, /\.v3-btn\{[^}]*border-radius:6px/);
 });

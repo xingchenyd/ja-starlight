@@ -1,4 +1,4 @@
-/* eslint-disable @next/next/no-img-element, jsx-a11y/media-has-caption, @next/next/no-html-link-for-pages */
+/* eslint-disable jsx-a11y/media-has-caption, @next/next/no-html-link-for-pages */
 "use client";
 
 import type { Activity } from "../../data";
@@ -6,6 +6,7 @@ import PublicHeader from "../../components/PublicHeader";
 import AnalyticsBeacon from "../../components/AnalyticsBeacon";
 import PublicRichContent from "../../components/PublicRichContent";
 import ChallengeBrief from "../../components/ChallengeBrief";
+import { SafeCoverImg } from "../../components/SafeImage";
 import { workspacePath } from "../../../lib/ui/workspace-routes";
 
 export default function ActivityDetailView({ activity }: { activity: Activity }) {
@@ -24,7 +25,7 @@ export default function ActivityDetailView({ activity }: { activity: Activity })
             {activity.coverType === "video" ? (
               <video src={activity.cover} controls playsInline style={{ width: "100%", height: "100%", objectFit: "cover" }} />
             ) : (
-              <img src={activity.cover || "/media/ja-competition.jpg"} alt={activity.title} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+              <SafeCoverImg src={activity.cover} seed={activity.title || activity.id} alt={activity.title} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
             )}
           </div>
           <div style={{ display: "grid", gap: "10px" }}>

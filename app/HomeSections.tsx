@@ -1,4 +1,4 @@
-/* eslint-disable @next/next/no-img-element, @next/next/no-html-link-for-pages */
+/* eslint-disable @next/next/no-html-link-for-pages */
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
@@ -6,12 +6,12 @@ import { mergeCatalogRecords, type PublicCatalogRecord } from "../lib/catalog/pu
 import { getPublicCatalog } from "../lib/catalog/client-catalog";
 import { activities, contents, jobs, type Activity, type ContentItem, type Job } from "./data";
 import SmartEmailApplyModal from "./components/SmartEmailApplyModal";
+import { SafeAvatarImg, SafeCoverImg } from "./components/SafeImage";
 
 export default function HomeSections() {
   const [catalog, setCatalog] = useState<PublicCatalogRecord[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Instant filters right on Homepage preview sections
   const [contentCat, setContentCat] = useState("全部");
   const [contentQuery, setContentQuery] = useState("");
   const [jobCat, setJobCat] = useState("全部");
@@ -77,20 +77,20 @@ export default function HomeSections() {
   return (
     <>
       {/* 1. 内容 (Content) */}
-      <section className="v3-home-section is-deeper" id="content-section">
+      <section className="v3-luminous-section is-white" id="content-section">
         <div className="v3-shell">
-          <div className="v3-sec-header">
+          <div className="v3-luminous-head" data-v3-reveal="">
             <div>
-              <span className="v3-eyebrow">01 / CONTENT LIBRARY</span>
+              <span className="v3-eyebrow-light">01 / CONTENT LIBRARY</span>
               <h2>精选成长内容</h2>
-              <p>星光计划官方与审核通过的合作企业深度图文、行业解读与实战视频</p>
+              <p>星光计划官方与审核通过的合作企业深度图文、行业解读与实战方法论</p>
             </div>
-            <a className="v3-btn v3-btn-ghost-dark" href="/content">
+            <a className="v3-btn v3-btn-teal-outline" href="/content">
               进入完整内容库 ({allContents.length}) →
             </a>
           </div>
 
-          <div className="v3-filter-bar is-dark">
+          <div className="v3-filter-bar v3-filter-elevated">
             <div className="v3-filter-top">
               <div className="v3-search-box">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.3-4.3"/></svg>
@@ -109,43 +109,43 @@ export default function HomeSections() {
 
           <div className="v3-card-grid-3">
             {shownContents.map((item) => (
-              <a className="v3-dark-card" key={item.id} href={`/content/${encodeURIComponent(item.id)}`}>
-                <div className="v3-dark-card-cover">
-                  <img src={item.cover || "/media/ja-official-forum.jpg"} alt={item.title} loading="lazy" />
-                  <span className="v3-dark-card-tag">{item.mediaType === "video" ? "视频课程" : item.category || "深度图文"}</span>
+              <a className="v3-light-media-card" key={item.id} href={`/content/${encodeURIComponent(item.id)}`}>
+                <div className="v3-light-card-cover">
+                  <SafeCoverImg src={item.cover} seed={item.title || item.id} alt={item.title} />
+                  <span className="v3-light-card-tag">{item.mediaType === "video" ? "视频课程" : item.category || "深度图文"}</span>
                 </div>
-                <div className="v3-dark-card-body">
+                <div className="v3-light-card-body">
                   <h3>{item.title}</h3>
                   <p>{item.summary}</p>
-                  <div className="v3-dark-card-foot">
+                  <div className="v3-light-card-foot">
                     <span>{item.publisher || "星光计划"}</span>
-                    <span>{item.duration || "阅读全文 →"}</span>
+                    <span className="v3-card-cta-text">{item.duration || "阅读全文"} →</span>
                   </div>
                 </div>
               </a>
             ))}
           </div>
           {!loading && !shownContents.length && (
-            <p style={{ color: "rgba(238,243,244,0.6)", padding: "24px 0" }}>当前筛选条件下暂无公开内容。</p>
+            <p style={{ color: "#557078", padding: "24px 0" }}>当前筛选条件下暂无公开内容。</p>
           )}
         </div>
       </section>
 
       {/* 2. 企业实习 (Enterprise Internships) */}
-      <section className="v3-home-section is-slate" id="jobs-section">
+      <section className="v3-luminous-section is-ice" id="jobs-section">
         <div className="v3-shell">
-          <div className="v3-sec-header">
+          <div className="v3-luminous-head" data-v3-reveal="">
             <div>
-              <span className="v3-eyebrow">02 / ENTERPRISE INTERNSHIPS</span>
-              <h2>企业实习机会</h2>
-              <p>全部经平台审核认证，支持一键生成在线简历与限时项目画像直达各大邮箱投递</p>
+              <span className="v3-eyebrow-light">02 / ENTERPRISE INTERNSHIPS</span>
+              <h2>审核认证企业实习机会</h2>
+              <p>全部经平台核验认证，支持一键生成在线简历与限时五要素项目画像直达各大邮箱投递</p>
             </div>
-            <a className="v3-btn v3-btn-ghost-dark" href="/opportunities">
+            <a className="v3-btn v3-btn-teal-outline" href="/opportunities">
               检索全部实习岗位 ({allJobs.length}) →
             </a>
           </div>
 
-          <div className="v3-filter-bar is-dark">
+          <div className="v3-filter-bar v3-filter-elevated">
             <div className="v3-filter-top">
               <div className="v3-search-box">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.3-4.3"/></svg>
@@ -164,29 +164,32 @@ export default function HomeSections() {
 
           <div className="v3-job-row-list">
             {shownJobs.map((job) => (
-              <article className="v3-dark-job-row" key={job.id}>
-                <div className="v3-job-logo">
-                  {job.logoUrl ? <img src={job.logoUrl} alt={job.company} /> : (job.logo || job.company || "企").slice(0, 2)}
+              <article className="v3-light-job-row" key={job.id}>
+                <div className="v3-job-logo v3-job-logo-tech">
+                  <SafeAvatarImg kind="enterprise" src={job.logoUrl} seed={job.company} alt={job.company} />
                 </div>
-                <div className="v3-job-main">
+                <div className="v3-light-job-main">
+                  <div className="v3-light-job-badges">
+                    <span className="v3-badge v3-badge-official">{job.jobCategory}</span>
+                    <a className="v3-company-link" href={`/companies/${encodeURIComponent(job.company)}`}>
+                      {job.company}
+                    </a>
+                  </div>
                   <h3>
                     <a href={`/opportunities/${encodeURIComponent(job.id)}`}>{job.title}</a>
                   </h3>
-                  <span>
-                    <a href={`/companies/${encodeURIComponent(job.company)}`}>{job.company}</a> · {job.jobCategory}
-                  </span>
                 </div>
-                <div className="v3-job-meta">
+                <div className="v3-light-job-meta">
                   <p>{job.summary}</p>
                   <small>
                     {[job.city || "长沙", job.mode, job.duration, job.salary || "薪资面议", `HR邮箱：${job.contactEmail}`].filter(Boolean).join(" · ")}
                   </small>
                 </div>
                 <div className="v3-job-cta">
-                  <button type="button" className="v3-btn v3-btn-primary v3-btn-sm" onClick={() => setApplyJob(job)}>
+                  <button type="button" className="v3-btn v3-btn-primary" onClick={() => setApplyJob(job)}>
                     投递简历
                   </button>
-                  <a className="v3-btn v3-btn-ghost-dark v3-btn-sm" href={`/opportunities/${encodeURIComponent(job.id)}`}>
+                  <a className="v3-btn v3-btn-secondary" href={`/opportunities/${encodeURIComponent(job.id)}`}>
                     详情
                   </a>
                 </div>
@@ -194,26 +197,26 @@ export default function HomeSections() {
             ))}
           </div>
           {!loading && !shownJobs.length && (
-            <p style={{ color: "rgba(238,243,244,0.6)", padding: "24px 0" }}>当前筛选条件下暂无在招实习岗位。</p>
+            <p style={{ color: "#557078", padding: "24px 0" }}>当前筛选条件下暂无在招实习岗位。</p>
           )}
         </div>
       </section>
 
       {/* 3. 活动：训练营 / 共创营 (Activities) */}
-      <section className="v3-home-section is-deeper" id="activities-section">
+      <section className="v3-luminous-section is-white" id="activities-section">
         <div className="v3-shell">
-          <div className="v3-sec-header">
+          <div className="v3-luminous-head" data-v3-reveal="">
             <div>
-              <span className="v3-eyebrow">03 / TRAINING & CO-CREATION CAMPS</span>
-              <h2>训练营与共创营活动</h2>
-              <p>在线报名参与实战训练营、企业共创营，结营后获授星光计划官方认证项目画像</p>
+              <span className="v3-eyebrow-light">03 / TRAINING & CO-CREATION CAMPS</span>
+              <h2>训练营与商业共创营活动</h2>
+              <p>在线报名参与实战训练营、企业真题共创营，结营后获授星光计划官方认证项目画像</p>
             </div>
-            <a className="v3-btn v3-btn-ghost-dark" href="/activities">
+            <a className="v3-btn v3-btn-teal-outline" href="/activities">
               查看全部活动 ({allActivities.length}) →
             </a>
           </div>
 
-          <div className="v3-filter-bar is-dark">
+          <div className="v3-filter-bar v3-filter-elevated">
             <div className="v3-filter-top">
               <div className="v3-search-box">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.3-4.3"/></svg>
@@ -232,24 +235,24 @@ export default function HomeSections() {
 
           <div className="v3-card-grid-3">
             {shownActivities.map((act) => (
-              <a className="v3-dark-card" key={act.id} href={`/activities/${encodeURIComponent(act.id)}`}>
-                <div className="v3-dark-card-cover">
-                  <img src={act.cover || "/media/ja-competition.jpg"} alt={act.title} loading="lazy" />
-                  <span className="v3-dark-card-tag">{act.category || "训练营"}</span>
+              <a className="v3-light-media-card" key={act.id} href={`/activities/${encodeURIComponent(act.id)}`}>
+                <div className="v3-light-card-cover">
+                  <SafeCoverImg src={act.cover} seed={act.title || act.id} alt={act.title} />
+                  <span className="v3-light-card-tag is-camp">{act.category || "训练营"}</span>
                 </div>
-                <div className="v3-dark-card-body">
+                <div className="v3-light-card-body">
                   <h3>{act.title}</h3>
                   <p>{act.summary}</p>
-                  <div className="v3-dark-card-foot">
+                  <div className="v3-light-card-foot">
                     <span>{act.publisher || "星光计划"} · {act.place || "长沙"}</span>
-                    <span>{act.date} →</span>
+                    <span className="v3-card-cta-text">{act.date} · 报名 →</span>
                   </div>
                 </div>
               </a>
             ))}
           </div>
           {!loading && !shownActivities.length && (
-            <p style={{ color: "rgba(238,243,244,0.6)", padding: "24px 0" }}>当前筛选条件下暂无公开活动。</p>
+            <p style={{ color: "#557078", padding: "24px 0" }}>当前筛选条件下暂无公开活动。</p>
           )}
         </div>
       </section>

@@ -1,4 +1,4 @@
-/* eslint-disable @next/next/no-html-link-for-pages, @next/next/no-img-element */
+/* eslint-disable @next/next/no-html-link-for-pages */
 "use client";
 
 import { useState } from "react";
@@ -6,6 +6,7 @@ import type { Job } from "../../data";
 import PublicHeader from "../../components/PublicHeader";
 import AnalyticsBeacon from "../../components/AnalyticsBeacon";
 import SmartEmailApplyModal from "../../components/SmartEmailApplyModal";
+import { SafeAvatarImg } from "../../components/SafeImage";
 
 export default function JobDetailView({ job }: { job: Job }) {
   const [applyOpen, setApplyOpen] = useState(false);
@@ -31,8 +32,8 @@ export default function JobDetailView({ job }: { job: Job }) {
 
         <section className="v3-surface-card" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "20px", padding: "24px 28px" }}>
           <div style={{ display: "flex", alignItems: "center", gap: "18px" }}>
-            <div className="v3-job-logo" style={{ width: "60px", height: "60px", background: job.logoUrl ? "#fff" : "#22404d", fontSize: "16px" }}>
-              {job.logoUrl ? <img src={job.logoUrl} alt={job.company} /> : (job.logo || job.company || "企").slice(0, 2)}
+            <div className="v3-job-logo" style={{ width: "60px", height: "60px", background: "transparent", fontSize: "16px" }}>
+              <SafeAvatarImg kind="enterprise" src={job.logoUrl} seed={job.company} alt={job.company} />
             </div>
             <div>
               <div style={{ display: "flex", gap: "8px", alignItems: "center", marginBottom: "6px" }}>

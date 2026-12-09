@@ -1,8 +1,8 @@
-/* eslint-disable @next/next/no-img-element */
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
 import { SidePanel } from "../../components/ui";
+import { SafeAvatarImg } from "../../components/SafeImage";
 
 type Portrait = {
   id: string;
@@ -187,8 +187,8 @@ export default function EnterpriseTalentPool({
         {students.map((s) => (
           <article key={s.id} className="v3-talent-card">
             <div className="v3-talent-head">
-              <div className="v3-avatar-circle" style={{ width: "46px", height: "46px", fontSize: "16px", background: "#22404d" }}>
-                {s.avatarUrl ? <img src={s.avatarUrl} alt={s.name} /> : s.name.slice(0, 1)}
+              <div className="v3-avatar-circle" style={{ width: "46px", height: "46px", fontSize: "16px", background: "transparent" }}>
+                <SafeAvatarImg kind="student" src={s.avatarUrl} seed={s.name || s.id} alt={s.name} />
               </div>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>

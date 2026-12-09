@@ -26,11 +26,11 @@ test("public home renders the darkened video hero, Star Plan logo, share metadat
   assert.equal(response.status, 200);
   const html = await response.text();
   assert.match(html, /星光计划 Star Plan/);
-  assert.match(html, /让每一次探索/);
+  assert.match(html, /让每一次(真实)?探索/);
   assert.match(html, /hero-bg\.mp4/);
   assert.match(html, /精选成长内容/);
   assert.match(html, /企业实习机会/);
-  assert.match(html, /训练营与共创营活动/);
+  assert.match(html, /训练营与(商业)?共创营活动/);
   assert.match(html, /联系星光计划项目团队/);
   assert.match(html, /star-plan-logo\.webp/);
   assert.match(html, /star-plan-icon\.png/);

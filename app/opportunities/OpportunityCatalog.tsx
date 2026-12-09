@@ -1,4 +1,3 @@
-/* eslint-disable @next/next/no-img-element */
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
@@ -7,6 +6,7 @@ import { jobs, type Job } from "../data";
 import { getPublicCatalog } from "../../lib/catalog/client-catalog";
 import { catalogFilterUrl, parseCatalogFilters } from "../../lib/catalog/catalog-url";
 import SmartEmailApplyModal from "../components/SmartEmailApplyModal";
+import { SafeAvatarImg } from "../components/SafeImage";
 
 const baseCategories = ["全部类别", "产品运营", "技术研发", "数据分析", "品牌内容", "智能制造", "金融与商业", "项目实践", "公益实践"];
 const salaryTiers = [
@@ -154,8 +154,8 @@ export default function OpportunityCatalog({ initialQuery, initialCategory }: { 
       <div style={{ display: "grid", gap: "12px" }}>
         {list.map((job) => (
           <article key={job.id} className="v3-surface-card" style={{ padding: "18px 22px", display: "grid", gridTemplateColumns: "52px 1.2fr 1.6fr auto", gap: "18px", alignItems: "center" }}>
-            <div className="v3-job-logo" style={{ background: job.logoUrl ? "#fff" : "#22404d" }}>
-              {job.logoUrl ? <img src={job.logoUrl} alt={job.company} /> : (job.logo || job.company || "企").slice(0, 2)}
+            <div className="v3-job-logo" style={{ background: "transparent" }}>
+              <SafeAvatarImg kind="enterprise" src={job.logoUrl} seed={job.company} alt={job.company} />
             </div>
             <div>
               <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "4px", flexWrap: "wrap" }}>

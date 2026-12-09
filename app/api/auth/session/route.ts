@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { ensureCoreSchema, writeAudit } from "../../../../db/runtime";
+import { resolveEnterpriseLogo, resolveStudentAvatar } from "../../../../lib/avatars";
 import { getAccountActor, getAdminActor, getReviewerActor } from "../../../../lib/auth/accounts";
 import { authEnvironment } from "../../../../lib/auth/environment";
 import { validateMutationOrigin } from "../../../../lib/auth/request";
@@ -14,22 +15,24 @@ type PortalSummary = {
   portalUrl: string;
 };
 
-async function resolveAvatarForAccount(userId: string, role: string, currentAvatar: string): Promise<string> {
+async function resolveAvatarForAccount(userId: string, role: string, currentAvatar: string, seedName?: string): Promise<string> {
   if (currentAvatar) return currentAvatar;
   try {
     if (role === "enterprise") {
-      const org = await env.DB.prepare("SELECT avatar_url FROM organizations WHERE owner_id=? LIMIT 1").bind(userId).first<{ avatar_url?: string }>();
+      const org = await env.DB.prepare("SELECT avatar_url,name FROM organizations WHERE owner_id=? LIMIT 1").bind(userId).first<{ avatar_url?: string; name?: string }>();
       if (org?.avatar_url) return org.avatar_url;
-      const rec = await env.DB.prepare("SELECT json_extract(payload,'$.logoUrl') AS logoUrl FROM workspace_records WHERE owner_id=? AND kind='enterprise-profile' AND archived_at IS NULL LIMIT 1").bind(userId).first<{ logoUrl?: string }>();
+      const rec = await env.DB.prepare("SELECT COALESCE(NULLIF(json_extract(payload,'$.logo'),''), json_extract(payload,'$.logoUrl')) AS logoUrl FROM workspace_records WHERE owner_id=? AND kind='enterprise-profile' AND archived_at IS NULL LIMIT 1").bind(userId).first<{ logoUrl?: string }>();
       if (rec?.logoUrl) return rec.logoUrl;
+      return resolveEnterpriseLogo("", org?.name || seedName || userId);
     } else if (role === "student") {
       const rec = await env.DB.prepare("SELECT json_extract(payload,'$.avatarUrl') AS avatarUrl FROM workspace_records WHERE owner_id=? AND kind='student-profile' AND archived_at IS NULL LIMIT 1").bind(userId).first<{ avatarUrl?: string }>();
       if (rec?.avatarUrl) return rec.avatarUrl;
+      return resolveStudentAvatar("", seedName || userId);
     }
   } catch {
     // Ignore fallback lookup errors on bare unit-test mocks.
   }
-  return "";
+  return role === "enterprise" ? resolveEnterpriseLogo("", seedName || userId) : resolveStudentAvatar("", seedName || userId);
 }
 
 export async function GET(request: Request) {
@@ -38,7 +41,7 @@ export async function GET(request: Request) {
   const account = await getAccountActor(db, config, request);
   let enrichedUser = account;
   if (account) {
-    const avatarUrl = await resolveAvatarForAccount(account.id, account.role, account.avatarUrl || "");
+    const avatarUrl = await resolveAvatarForAccount(account.id, account.role, account.avatarUrl || "", account.name);
     enrichedUser = { ...account, avatarUrl };
   }
 

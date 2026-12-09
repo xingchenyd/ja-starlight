@@ -290,7 +290,7 @@ export async function POST(request: Request) {
   }
   if (!write.meta.changes) return Response.json({ error: "该内容刚刚被其他窗口更新，请刷新后再保存" }, { status: 409 });
   if (body.kind === "enterprise-profile") {
-    const logoUrl = String(payload.logoUrl || payload.avatarUrl || "").trim();
+    const logoUrl = String(payload.logo || payload.logoUrl || payload.avatarUrl || "").trim();
     await env.DB.prepare("INSERT INTO organizations(id,owner_id,name,credit_code,avatar_url,verification_status,updated_at) VALUES(?,?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(owner_id) DO UPDATE SET name=excluded.name,credit_code=excluded.credit_code,avatar_url=CASE WHEN excluded.avatar_url<>'' THEN excluded.avatar_url ELSE organizations.avatar_url END,verification_status=CASE WHEN organizations.name<>excluded.name OR organizations.credit_code<>excluded.credit_code THEN 'pending' ELSE organizations.verification_status END,updated_at=CURRENT_TIMESTAMP").bind(`org:${owner}`, owner, String(payload.name || "未命名企业"), String(payload.creditCode || ""), logoUrl, identity.testMode ? "verified" : "pending").run();
     if (String(payload.name || "").trim()) {
       await env.DB.prepare("UPDATE users SET name=?,avatar_url=CASE WHEN ?<>'' THEN ? ELSE avatar_url END,updated_at=CURRENT_TIMESTAMP WHERE id=? AND role='enterprise'").bind(String(payload.name).trim(), logoUrl, logoUrl, owner).run();

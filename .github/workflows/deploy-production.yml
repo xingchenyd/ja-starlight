@@ -70,7 +70,7 @@ jobs:
           mkdir -p /tmp/control-pkg
           cp /tmp/release-pkg/manifest.json /tmp/release-pkg/install-node-release.mjs /tmp/control-pkg/
 
-          if [[ "$DO_PROVISION" == "true" && -n "$PUB_B64" ]]; then
+          if [[ "$DO_PROVISION" == "true" ]]; then
             cat << 'EOF' > /tmp/control-pkg/sealed-provision.mjs
             import { execFileSync } from "node:child_process";
             import { readFileSync } from "node:fs";
@@ -80,38 +80,43 @@ jobs:
 
             const dir = path.dirname(fileURLToPath(import.meta.url));
             const { pubB64, stuPwd, entPwd } = JSON.parse(readFileSync(path.join(dir, "provision-args.json"), "utf8"));
-            const out = execFileSync(
-              process.execPath,
-              [
-                "--experimental-sqlite",
-                "scripts/provision-v3-demo-and-accounts.mjs",
-                "http://127.0.0.1:3000",
-                "/etc/star-plan/runtime.json",
-                stuPwd,
-                entPwd,
-                "--issue-fresh-review-key",
-              ],
-              { cwd: "/srv/star-plan/current", encoding: "utf8" },
-            );
+            const args = [
+              "--experimental-sqlite",
+              "scripts/provision-v3-demo-and-accounts.mjs",
+              "http://127.0.0.1:3000",
+              "/etc/star-plan/runtime.json",
+              stuPwd,
+              entPwd,
+            ];
+            if (pubB64) args.push("--issue-fresh-review-key");
+            const out = execFileSync(process.execPath, args, { cwd: "/srv/star-plan/current", encoding: "utf8" });
             const parsed = JSON.parse(out);
-            const compact = JSON.stringify({
-              reviewerKey: parsed.portals.reviewer.key,
-              studentEmail: parsed.portals.student.email,
-              enterpriseEmail: parsed.portals.enterprise.email,
-              sharePath: parsed.portals.student.shareUrl ? new URL(parsed.portals.student.shareUrl).pathname : null,
-            });
-            const pubPem = Buffer.from(pubB64, "base64").toString("utf8");
-            const sealed = publicEncrypt(
-              { key: pubPem, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: "sha256" },
-              Buffer.from(compact, "utf8"),
-            );
-            console.log("SEALED_V3_PROVISION=" + sealed.toString("base64"));
+            console.log("PROVISION_SYNC_OK=" + JSON.stringify({
+              ok: parsed.ok,
+              studentEmail: parsed.portals?.student?.email,
+              enterpriseEmail: parsed.portals?.enterprise?.email,
+              enterpriseVerified: parsed.portals?.enterprise?.verified,
+            }));
+            if (pubB64) {
+              const compact = JSON.stringify({
+                reviewerKey: parsed.portals.reviewer.key,
+                studentEmail: parsed.portals.student.email,
+                enterpriseEmail: parsed.portals.enterprise.email,
+                sharePath: parsed.portals.student.shareUrl ? new URL(parsed.portals.student.shareUrl).pathname : null,
+              });
+              const pubPem = Buffer.from(pubB64, "base64").toString("utf8");
+              const sealed = publicEncrypt(
+                { key: pubPem, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: "sha256" },
+                Buffer.from(compact, "utf8"),
+              );
+              console.log("SEALED_V3_PROVISION=" + sealed.toString("base64"));
+            }
           EOF
 
             node -e '
               const fs = require("node:fs");
               fs.writeFileSync("/tmp/control-pkg/provision-args.json", JSON.stringify({
-                pubB64: process.env.PUB_B64,
+                pubB64: process.env.PUB_B64 || "",
                 stuPwd: process.env.STU_PWD,
                 entPwd: process.env.ENT_PWD,
               }), { mode: 0o600 });

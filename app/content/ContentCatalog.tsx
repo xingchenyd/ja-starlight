@@ -1,4 +1,3 @@
-/* eslint-disable @next/next/no-img-element */
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
@@ -6,6 +5,7 @@ import { mergeCatalogRecords, type PublicCatalogRecord } from "../../lib/catalog
 import { contents, type ContentItem } from "../data";
 import { getPublicCatalog } from "../../lib/catalog/client-catalog";
 import { catalogFilterUrl, parseCatalogFilters } from "../../lib/catalog/catalog-url";
+import { SafeCoverImg } from "../components/SafeImage";
 
 const baseCategories = ["全部内容", "职业探索", "技能成长", "简历面试", "活动分享", "企业曝光", "公益实践"];
 
@@ -155,7 +155,7 @@ export default function ContentCatalog({ initialQuery, initialCategory }: { init
               {content.coverType === "video" ? (
                 <video src={content.cover} muted playsInline style={{ width: "100%", height: "100%", objectFit: "cover" }} />
               ) : (
-                <img src={content.cover || "/media/ja-official-forum.jpg"} alt={content.title} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                <SafeCoverImg src={content.cover} seed={content.title || content.id} alt={content.title} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
               )}
               <span className="v3-badge v3-badge-neutral" style={{ position: "absolute", top: "10px", left: "10px", background: "rgba(255,255,255,0.94)" }}>
                 {content.mediaType === "video" ? "视频" : "图文"} · {content.category}

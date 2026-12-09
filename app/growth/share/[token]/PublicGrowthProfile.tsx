@@ -2,6 +2,7 @@
 "use client";
 
 import AnalyticsBeacon from "../../../components/AnalyticsBeacon";
+import { SafeAvatarImg } from "../../../components/SafeImage";
 
 type PortraitItem = {
   id: string;
@@ -64,7 +65,7 @@ export default function PublicGrowthProfile({ data }: { data: Data }) {
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "20px" }}>
             <div style={{ display: "flex", alignItems: "center", gap: "18px" }}>
               <div className="v3-avatar-large">
-                {data.profile.avatarUrl ? <img src={data.profile.avatarUrl} alt={data.profile.name || ""} /> : (data.profile.name || "星").slice(0, 1)}
+                <SafeAvatarImg kind="student" src={data.profile.avatarUrl} seed={data.profile.name || "星光"} alt={data.profile.name || "头像"} />
               </div>
               <div>
                 <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "10px" }}>

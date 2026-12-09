@@ -1,10 +1,11 @@
-/* eslint-disable @next/next/no-img-element, jsx-a11y/media-has-caption, @next/next/no-html-link-for-pages */
+/* eslint-disable jsx-a11y/media-has-caption, @next/next/no-html-link-for-pages */
 "use client";
 
 import type { ContentItem } from "../../data";
 import PublicHeader from "../../components/PublicHeader";
 import AnalyticsBeacon from "../../components/AnalyticsBeacon";
 import PublicRichContent from "../../components/PublicRichContent";
+import { SafeCoverImg } from "../../components/SafeImage";
 import { workspacePath } from "../../../lib/ui/workspace-routes";
 
 export default function ContentDetailView({ item }: { item: ContentItem }) {
@@ -31,7 +32,7 @@ export default function ContentDetailView({ item }: { item: ContentItem }) {
               {item.coverType === "video" ? (
                 <video src={item.cover} controls playsInline preload="metadata" style={{ width: "100%", display: "block" }} />
               ) : (
-                <img src={item.cover} alt={item.title} style={{ width: "100%", maxHeight: "440px", objectFit: "cover", display: "block" }} />
+                <SafeCoverImg src={item.cover} seed={item.title || item.id} alt={item.title} style={{ width: "100%", maxHeight: "440px", objectFit: "cover", display: "block" }} />
               )}
             </div>
           )}

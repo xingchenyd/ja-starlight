@@ -1,19 +1,469 @@
 /* eslint-disable @next/next/no-img-element, @next/next/no-html-link-for-pages */
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import PublicHeader from "../components/PublicHeader";
 import AnalyticsBeacon from "../components/AnalyticsBeacon";
+import { SafeCoverImg } from "../components/SafeImage";
 import HomeSections from "../HomeSections";
+
+const MATRIX_PILLARS = [
+  {
+    id: "content",
+    badge: "01 · INSIGHT & METHODOLOGY",
+    title: "官方与认证企业深度内容",
+    headline: "在投递之前，先读懂真实行业如何运转",
+    desc: "汇聚星光计划官方与合作企业导师的一线实战复盘、职业认知指南与方法论图文视频，帮助青年建立清晰的行业坐标，也为企业沉淀长期雇主专业声量。",
+    metrics: ["公众号级精排阅读体验", "企业一线导师真实复盘", "直连对应实习与共创营"],
+    image: "/media/ja-roundtable.jpg",
+    floatingTag: "✦ 校企同频 · 行业深度洞察",
+    ctaLabel: "浏览精选成长内容",
+    ctaHref: "#content-section",
+  },
+  {
+    id: "jobs",
+    badge: "02 · VERIFIED INTERNSHIPS",
+    title: "审核认证企业实习直通车",
+    headline: "告别海投石沉大海，带五要素画像一键直达 HR",
+    desc: "所有在招实习岗位均经过平台企业资质核验与内容审核。学生点击投递即可自动整合在线简历摘要与 30 天限时公开画像链接，一键唤起 QQ、网易、Gmail 或 Outlook 完成高水准申请。",
+    metrics: ["100% 认证企业真实岗位", "多邮箱智能带画像直投", "期满获官方实习认证背书"],
+    image: "/media/ja-official-career-market.jpg",
+    floatingTag: "✦ 审核认证 · 智能邮件直投",
+    ctaLabel: "探索认证实习岗位",
+    ctaHref: "#jobs-section",
+  },
+  {
+    id: "camps",
+    badge: "03 · CO-CREATION CAMPS",
+    title: "实战训练营与企业真题共创营",
+    headline: "把单向校园宣讲，升级为双向真实项目共创",
+    desc: "企业与星光计划联合发布真实业务挑战，青年跨学科组队在伴随式辅导中完成调研、原型与路演。结营后由主办方一键批量点亮「✦ 星光计划官方认证」项目画像。",
+    metrics: ["定制化报名问卷与筛选", "企业导师伴随式实战带教", "结营批量颁发官方画像"],
+    image: "/media/ja-competition.jpg",
+    floatingTag: "✦ 真题共创 · 路演实战考察",
+    ctaLabel: "查看训练营与共创营",
+    ctaHref: "#activities-section",
+  },
+  {
+    id: "portrait",
+    badge: "04 · FIVE-ELEMENT PORTRAIT",
+    title: "五要素成长画像与企业人才库",
+    headline: "用可核验的项目产出，连接高潜力青年与企业",
+    desc: "围绕「项目名称、项目简介、担任角色、最终量化效果、核验链接」构建结构化人才档案。认证企业可在专属人才库按高校、年级、技能与星光伙伴身份精准检索并直接获取联系邮箱。",
+    metrics: ["五要素结构化成果沉淀", "7/30/90 天限时脱敏分享", "认证企业人才库直连建联"],
+    image: "/media/ja-official-coy-awards.jpg",
+    floatingTag: "✦ 星光伙伴 · 官方履历认证",
+    ctaLabel: "了解企业寻才工作台",
+    ctaHref: "/auth/enterprise",
+  },
+];
+
+const SLIDER_STORIES = [
+  {
+    tag: "长沙本地实践",
+    title: "青年学生公司长沙地区赛：从 0 到 1 打造真实产品",
+    desc: "跨专业组队完成用户调研、产品定价、展位路演与复盘迭代，让商业思维在真实市场反馈中成型。",
+    image: "/media/ja-official-student-company.jpg",
+    href: "/activities",
+  },
+  {
+    tag: "校企圆桌峰会",
+    title: "校企同频人才引擎：企业高管与高校导师深度对话",
+    desc: "打通校园培养与产业前沿需求，拆解 AI 时代企业最看重的青年问题定义与快速原型验证能力。",
+    image: "/media/ja-roundtable.jpg",
+    href: "/content",
+  },
+  {
+    tag: "未来职业市集",
+    title: "沉浸式职业探索市集：面对面拆解真实岗位日常",
+    desc: "走出传统宣讲会，在与一线业务专家的小组互动中看清不同行业岗位的核心工作流与成长路径。",
+    image: "/media/ja-official-career-market.jpg",
+    href: "/opportunities",
+  },
+  {
+    tag: "商业课题成果展",
+    title: "青年创新商业规划展：用可量化的调研与模型说话",
+    desc: "围绕经济可行性、行业痛点与社会责任输出完整商业方案，沉淀经得起追问的五要素项目画像。",
+    image: "/media/ja-official-planning.jpg",
+    href: "/activities",
+  },
+  {
+    tag: "名企参访快闪营",
+    title: "智造未来企业一日快闪营：走进前沿研发与生产一线",
+    desc: "带着问题深入标杆科技与制造企业现场，将课堂理论转化为看得见的产业认知与行业笔记。",
+    image: "/media/ja-official-manufacturing.jpg",
+    href: "/activities",
+  },
+  {
+    tag: "年度路演盛典",
+    title: "青年成就年度大赛舞台：让每一份投入获得权威见证",
+    desc: "接受企业评审团专业质询与打分，优秀实践者获授「✦ 星光伙伴」荣誉身份与官方认证履历。",
+    image: "/media/ja-official-coy-awards.jpg",
+    href: "/auth/student",
+  },
+];
+
+const JOURNEY_STEPS = [
+  {
+    no: "01",
+    code: "DISCOVER",
+    title: "探索行业认知与认证岗位",
+    desc: "浏览官方与合作企业共建的深度图文、训练营与审核认证实习机会，通过横向即时筛选快速锁定方向。",
+    image: "/media/ja-career-fair.jpg",
+    linkLabel: "浏览在招实习 →",
+    linkHref: "/opportunities",
+  },
+  {
+    no: "02",
+    code: "PRACTICE",
+    title: "参与企业真题与实习历练",
+    desc: "在线填写定制报名问卷加入共创营，或使用多邮箱智能投递器附上在线简历与限时画像直达企业 HR。",
+    image: "/media/ja-official-planning.jpg",
+    linkLabel: "报名训练营 / 共创营 →",
+    linkHref: "/activities",
+  },
+  {
+    no: "03",
+    code: "CERTIFY",
+    title: "点亮官方五要素项目画像",
+    desc: "活动结营或实习期满经主办方确认后，自动写入带「✦ 星光计划官方认证」标识的五要素项目画像。",
+    image: "/media/ja-official-coy-awards.jpg",
+    linkLabel: "进入学生个人主页 →",
+    linkHref: "/auth/student",
+  },
+  {
+    no: "04",
+    code: "CONNECT",
+    title: "限时链接分享与人才库直连",
+    desc: "一键导出 7/30/90 天脱敏公开档案链接；开启企业可见后，认证企业可在人才库主动检索并发起邀约。",
+    image: "/media/ja-official-student-company.jpg",
+    linkLabel: "企业入驻主动寻才 →",
+    linkHref: "/auth/enterprise",
+  },
+];
+
+const MARQUEE_ITEMS = [
+  "✦ 五要素可核验项目画像",
+  "✦ 100% 审核认证企业实习",
+  "✦ 多邮箱一键带画像直投 HR",
+  "✦ 青年成就真实商业共创营",
+  "✦ 认证企业专属高校人才库",
+  "✦ 7 / 30 / 90 天限时脱敏作品集链接",
+  "✦ 公众号级双栏实时图文工作台",
+  "✦ 星光伙伴官方荣誉认证体系",
+];
 
 export default function StudioHome() {
   const [contactMsg, setContactMsg] = useState("");
+  const [videoPlaying, setVideoPlaying] = useState(true);
+  const [ramVideoReady, setRamVideoReady] = useState(false);
+  const [activePillar, setActivePillar] = useState(0);
+  const [activeJourney, setActiveJourney] = useState(0);
+  const [sliderProgress, setSliderProgress] = useState(0);
+
+  const streamVideoRef = useRef<HTMLVideoElement>(null);
+  const ramVideoRef = useRef<HTMLVideoElement>(null);
+  const ramActiveRef = useRef(false);
+  const userPausedRef = useRef(false);
+  const scrollBarRef = useRef<HTMLDivElement>(null);
+  const videoStageRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const sliderRef = useRef<HTMLDivElement>(null);
+  const journeyRefs = useRef<(HTMLElement | null)[]>([]);
+  const dragState = useRef<{ down: boolean; startX: number; scrollLeft: number }>({
+    down: false,
+    startX: 0,
+    scrollLeft: 0,
+  });
+
+  // GPU-composited scroll progress & video scale via rAF (zero React re-renders during scroll)
+  useEffect(() => {
+    let ticking = false;
+    const update = () => {
+      ticking = false;
+      const doc = document.documentElement;
+      const max = Math.max(1, doc.scrollHeight - window.innerHeight);
+      const progress = Math.min(1, Math.max(0, window.scrollY / max));
+      if (scrollBarRef.current) {
+        scrollBarRef.current.style.transform = `scaleX(${progress})`;
+      }
+      if (videoStageRef.current) {
+        const rect = videoStageRef.current.getBoundingClientRect();
+        const centerRatio =
+          1 - Math.min(1, Math.max(0, Math.abs(rect.top - window.innerHeight * 0.16) / (window.innerHeight * 0.7)));
+        const scale = 0.955 + centerRatio * 0.045;
+        videoStageRef.current.style.transform = `scale(${scale.toFixed(4)})`;
+      }
+    };
+    const onScroll = () => {
+      if (!ticking) {
+        ticking = true;
+        window.requestAnimationFrame(update);
+      }
+    };
+    update();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  // Preload hero-bg.mp4 into an in-memory Blob URL and smoothly promote it so every loop cycle runs 100% from RAM without HTTP Range stalls
+  useEffect(() => {
+    let cancelled = false;
+    let objectUrl = "";
+    let handoffTimer: ReturnType<typeof setTimeout> | null = null;
+
+    fetch("/media/hero-bg.mp4", { cache: "force-cache" })
+      .then((res) => (res.ok ? res.blob() : Promise.reject(new Error("skip blob"))))
+      .then((blob) => {
+        if (cancelled || !ramVideoRef.current) return;
+        objectUrl = URL.createObjectURL(blob);
+        const ramVid = ramVideoRef.current;
+        const onCanPlayThrough = () => {
+          ramVid.removeEventListener("canplaythrough", onCanPlayThrough);
+          if (cancelled) return;
+          const streamVid = streamVideoRef.current;
+          if (streamVid && Number.isFinite(streamVid.currentTime)) {
+            try {
+              ramVid.currentTime = streamVid.currentTime;
+            } catch {
+              // Ignore initial seek error
+            }
+          }
+          const finalizeHandoff = () => {
+            if (cancelled) return;
+            ramActiveRef.current = true;
+            setRamVideoReady(true);
+            handoffTimer = setTimeout(() => {
+              if (!cancelled && streamVideoRef.current) {
+                streamVideoRef.current.pause();
+              }
+            }, 360);
+          };
+          if (!userPausedRef.current) {
+            ramVid
+              .play()
+              .then(() => {
+                window.requestAnimationFrame(() => window.requestAnimationFrame(finalizeHandoff));
+              })
+              .catch(() => {});
+          } else {
+            finalizeHandoff();
+          }
+        };
+        ramVid.addEventListener("canplaythrough", onCanPlayThrough);
+        ramVid.src = objectUrl;
+        ramVid.load();
+      })
+      .catch(() => {
+        // Fallback stays on progressive streamVideoRef seamlessly
+      });
+
+    return () => {
+      cancelled = true;
+      if (handoffTimer) clearTimeout(handoffTimer);
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, []);
+
+  // Moonshot-inspired subtle interactive luminous particle/aurora canvas in Hero
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    let raf = 0;
+    let width = 0;
+    let height = 0;
+    const pointer = { x: 0.5, y: 0.35 };
+
+    const nodes = Array.from({ length: 34 }, (_, i) => ({
+      x: ((i * 73) % 100) / 100,
+      y: ((i * 41) % 100) / 100,
+      vx: (((i % 7) - 3) || 1) * 0.00018,
+      vy: (((i % 5) - 2) || -1) * 0.00016,
+      r: 1.6 + (i % 3) * 0.9,
+    }));
+
+    const resize = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      width = canvas.clientWidth;
+      height = canvas.clientHeight;
+      canvas.width = Math.max(1, Math.floor(width * dpr));
+      canvas.height = Math.max(1, Math.floor(height * dpr));
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    resize();
+
+    const onMove = (e: PointerEvent) => {
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        pointer.x = (e.clientX - rect.left) / rect.width;
+        pointer.y = (e.clientY - rect.top) / rect.height;
+      }
+    };
+
+    window.addEventListener("resize", resize);
+    window.addEventListener("pointermove", onMove, { passive: true });
+
+    const draw = () => {
+      ctx.clearRect(0, 0, width, height);
+
+      const grad = ctx.createRadialGradient(
+        width * pointer.x,
+        height * pointer.y,
+        10,
+        width * pointer.x,
+        height * pointer.y,
+        Math.max(width, height) * 0.42,
+      );
+      grad.addColorStop(0, "rgba(0, 192, 202, 0.14)");
+      grad.addColorStop(0.5, "rgba(227, 226, 79, 0.07)");
+      grad.addColorStop(1, "rgba(255, 255, 255, 0)");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, width, height);
+
+      for (let i = 0; i < nodes.length; i++) {
+        const n = nodes[i];
+        n.x += n.vx;
+        n.y += n.vy;
+        if (n.x < 0.02 || n.x > 0.98) n.vx *= -1;
+        if (n.y < 0.04 || n.y > 0.96) n.vy *= -1;
+
+        const px = n.x * width;
+        const py = n.y * height;
+
+        for (let j = i + 1; j < nodes.length; j++) {
+          const m = nodes[j];
+          const dx = px - m.x * width;
+          const dy = py - m.y * height;
+          const dist = Math.hypot(dx, dy);
+          if (dist < 135) {
+            ctx.strokeStyle = `rgba(0, 139, 156, ${(1 - dist / 135) * 0.14})`;
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(px, py);
+            ctx.lineTo(m.x * width, m.y * height);
+            ctx.stroke();
+          }
+        }
+
+        ctx.fillStyle = i % 5 === 0 ? "rgba(0, 139, 156, 0.45)" : "rgba(40, 95, 116, 0.28)";
+        ctx.beginPath();
+        ctx.arc(px, py, n.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      raf = window.requestAnimationFrame(draw);
+    };
+    raf = window.requestAnimationFrame(draw);
+
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener("resize", resize);
+      window.removeEventListener("pointermove", onMove);
+    };
+  }, []);
+
+  // Scroll-triggered reveal animation + Journey scrollytelling active step observer
+  useEffect(() => {
+    const revealEls = Array.from(document.querySelectorAll<HTMLElement>("[data-v3-reveal]"));
+    const revealObs = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add("is-visible");
+          }
+        });
+      },
+      { threshold: 0.12, rootMargin: "0px 0px -40px 0px" },
+    );
+    revealEls.forEach((el) => revealObs.observe(el));
+
+    const stepObs = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            const idx = Number((entry.target as HTMLElement).dataset.stepIndex || 0);
+            setActiveJourney(idx);
+          }
+        });
+      },
+      { threshold: 0.55 },
+    );
+    journeyRefs.current.forEach((el) => el && stepObs.observe(el));
+
+    return () => {
+      revealObs.disconnect();
+      stepObs.disconnect();
+    };
+  }, []);
+
+  // Mouse drag-to-scroll on horizontal slider via DOM listeners (clean JSX a11y)
+  useEffect(() => {
+    const el = sliderRef.current;
+    if (!el) return;
+    const onDown = (e: MouseEvent) => {
+      dragState.current = {
+        down: true,
+        startX: e.pageX - el.offsetLeft,
+        scrollLeft: el.scrollLeft,
+      };
+    };
+    const onUpOrLeave = () => {
+      dragState.current.down = false;
+    };
+    const onMove = (e: MouseEvent) => {
+      if (!dragState.current.down) return;
+      e.preventDefault();
+      const x = e.pageX - el.offsetLeft;
+      el.scrollLeft = dragState.current.scrollLeft - (x - dragState.current.startX) * 1.25;
+    };
+    el.addEventListener("mousedown", onDown);
+    el.addEventListener("mouseleave", onUpOrLeave);
+    el.addEventListener("mouseup", onUpOrLeave);
+    el.addEventListener("mousemove", onMove);
+    return () => {
+      el.removeEventListener("mousedown", onDown);
+      el.removeEventListener("mouseleave", onUpOrLeave);
+      el.removeEventListener("mouseup", onUpOrLeave);
+      el.removeEventListener("mousemove", onMove);
+    };
+  }, []);
+
+  const toggleVideoPlay = () => {
+    const activeVid = ramActiveRef.current ? ramVideoRef.current : streamVideoRef.current;
+    if (!activeVid) return;
+    if (userPausedRef.current || activeVid.paused) {
+      userPausedRef.current = false;
+      void activeVid.play();
+      setVideoPlaying(true);
+    } else {
+      userPausedRef.current = true;
+      streamVideoRef.current?.pause();
+      ramVideoRef.current?.pause();
+      setVideoPlaying(false);
+    }
+  };
+
+  const slideBy = (dir: -1 | 1) => {
+    const el = sliderRef.current;
+    if (!el) return;
+    el.scrollBy({ left: dir * 390, behavior: "smooth" });
+  };
+
+  const onSliderScroll = () => {
+    const el = sliderRef.current;
+    if (!el) return;
+    const max = Math.max(1, el.scrollWidth - el.clientWidth);
+    setSliderProgress(Math.min(1, Math.max(0, el.scrollLeft / max)));
+  };
 
   const handleContactSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
     const name = String(fd.get("name") || "").trim();
-    const role = String(fd.get("role") || "青年学生");
+    const role = String(fd.get("role") || "合作企业 / HR");
     const email = String(fd.get("email") || "").trim();
     const message = String(fd.get("message") || "").trim();
     const subject = `【星光计划官网咨询】${role} - ${name || email}`;
@@ -23,92 +473,365 @@ export default function StudioHome() {
     setContactMsg("已为你唤起邮件客户端（同时已将咨询内容复制至剪贴板，亦可直接发送至 ruthyanghao@hotmail.com）。");
   };
 
+  const currentPillar = MATRIX_PILLARS[activePillar] || MATRIX_PILLARS[0];
+  const currentJourney = JOURNEY_STEPS[activeJourney] || JOURNEY_STEPS[0];
+
   return (
-    <main className="v3-home" id="top">
+    <main className="v3-home v3-home-luminous" id="top">
       <AnalyticsBeacon eventType="page_view" targetType="home" />
+
+      {/* Top Reading & Scroll Progress Indicator */}
+      <div className="v3-scroll-progress-track" aria-hidden="true">
+        <div ref={scrollBarRef} className="v3-scroll-progress-bar" style={{ transform: "scaleX(0)" }} />
+      </div>
+
       <PublicHeader active="home" dark={true} />
 
-      {/* ===== Darkened Cinematic Video Hero ===== */}
-      <section className="v3-hero" aria-label="星光计划首屏">
-        <video
-          className="v3-hero-video"
-          src="/media/hero-bg.mp4"
-          poster="/media/hero-poster.jpg"
-          autoPlay
-          muted
-          loop
-          playsInline
-          preload="metadata"
-          aria-hidden="true"
-        />
-        <div className="v3-hero-scrim" aria-hidden="true" />
+      {/* ===== 1. ANKER × MOONSHOT LUMINOUS HERO WITH EMBEDDED WIDESCREEN SHOWCASE VIDEO ===== */}
+      <section className="v3-hero v3-hero-luminous" aria-label="星光计划首屏">
+        <canvas ref={canvasRef} className="v3-hero-canvas" aria-hidden="true" />
 
-        <div className="v3-hero-shell">
-          <div>
-            <span className="v3-eyebrow">STAR PLAN · 星光计划 · 青年成长与企业共创平台</span>
+        <div className="v3-shell v3-hero-luminous-inner">
+          <div className="v3-hero-copy-center" data-v3-reveal="">
+            <div className="v3-hero-pill-badge">
+              <span className="v3-pulse-dot" />
+              <span>STAR PLAN · 星光计划 · 青年成长与企业人才共创平台</span>
+            </div>
+
             <h1>
-              连接青年探索与企业实践，<br />
-              <span>沉淀可被验证的官方成长画像。</span>
+              让每一次真实探索，<br />
+              <span>都沉淀为可被验证的星光画像。</span>
             </h1>
+
             <p className="v3-hero-lead">
-              汇聚优质成长内容、审核认证的企业实习机会与官方训练营 / 共创营。每一段完成的实践都将点亮星光计划官方认证标识，生成专属限时画像链接直达企业。
+              连接高校青年与前沿企业——汇聚一线行业洞察、100% 审核认证的企业实习、导师伴随式商业共创营，以及可一键直投 HR 的五要素官方认证作品集。
             </p>
+
             <div className="v3-hero-actions">
-              <a className="v3-btn v3-btn-primary v3-btn-lg" href="#jobs-section">
-                探索企业实习
+              <a className="v3-btn v3-btn-primary v3-btn-lg v3-btn-glow" href="#jobs-section">
+                探索认证实习机会 →
               </a>
-              <a className="v3-btn v3-btn-ghost-dark v3-btn-lg" href="#activities-section">
+              <a className="v3-btn v3-btn-light-glass v3-btn-lg" href="#activities-section">
                 训练营 / 共创营报名
               </a>
-              <a className="v3-btn v3-btn-ghost-dark v3-btn-lg" href="/auth/enterprise">
-                企业入驻与寻才
+              <a className="v3-btn v3-btn-light-outline v3-btn-lg" href="/auth/enterprise">
+                企业合作入驻
               </a>
+            </div>
+
+            <div className="v3-hero-kpi-strip" aria-label="平台核心价值指标">
+              <div>
+                <strong>100%</strong>
+                <span>企业资质与岗位双重审核</span>
+              </div>
+              <div>
+                <strong>5 要素</strong>
+                <span>项目角色与量化产出画像</span>
+              </div>
+              <div>
+                <strong>5 大邮箱</strong>
+                <span>一键带限时画像智能直投</span>
+              </div>
+              <div>
+                <strong>双向建联</strong>
+                <span>认证企业专属高校人才库</span>
+              </div>
             </div>
           </div>
 
-          <aside className="v3-hero-metrics" aria-label="平台核心机制">
-            <div>
-              <b>深度内容</b>
-              <span>官方与认证企业联合出品</span>
+          {/* Anker-Style Embedded Widescreen Showcase Video Stage (Seamless 30fps Orbital Starlight Loop) */}
+          <div ref={videoStageRef} className="v3-anker-video-stage">
+            <div className="v3-anker-video-frame">
+              <video
+                ref={streamVideoRef}
+                className="v3-anker-video"
+                src="/media/hero-bg.mp4"
+                poster="/media/hero-poster.jpg"
+                autoPlay
+                muted
+                loop
+                playsInline
+                preload="auto"
+              />
+              <video
+                ref={ramVideoRef}
+                className={`v3-anker-video v3-anker-video-ram ${ramVideoReady ? "is-ready" : ""}`}
+                muted
+                loop
+                playsInline
+                preload="auto"
+                aria-hidden="true"
+              />
+              <div className="v3-hero-scrim v3-anker-video-scrim" aria-hidden="true" />
+
+              <div className="v3-anker-video-top-badge">
+                <span>✦ STAR PLAN · 星耀苍穹 · 校企连接视界</span>
+                <button
+                  type="button"
+                  className="v3-video-toggle-btn"
+                  onClick={toggleVideoPlay}
+                  aria-label={videoPlaying ? "暂停视频" : "播放视频"}
+                >
+                  {videoPlaying ? "❚❚ 暂停" : "▶ 播放"}
+                </button>
+              </div>
+
+              <div className="v3-anker-video-ambient-bar">
+                <div>
+                  <strong>✦ 聚微光成星河</strong>
+                  <span>每一段经真实商业历练验证的青年探索，都在点亮通往产业前沿的航线</span>
+                </div>
+                <div className="v3-anker-video-ambient-pills">
+                  <i>青年成长画像</i>
+                  <i>认证企业共创</i>
+                </div>
+              </div>
             </div>
-            <div>
-              <b>企业实习</b>
-              <span>多邮箱一键带画像直投 HR</span>
-            </div>
-            <div>
-              <b>训练营 / 共创营</b>
-              <span>真题实战与结营官方认证</span>
-            </div>
-            <div>
-              <b>专属学生画像</b>
-              <span>五要素成果与星光伙伴标识</span>
-            </div>
-          </aside>
+          </div>
         </div>
       </section>
 
-      {/* ===== Below-the-Fold Live Filterable Sections: Content -> Internships -> Activities ===== */}
+      {/* ===== 2. INFINITE CAPABILITY MARQUEE STRIP ===== */}
+      <div className="v3-marquee-wrap" aria-label="平台核心特性巡礼">
+        <div className="v3-marquee-track">
+          {[...MARQUEE_ITEMS, ...MARQUEE_ITEMS].map((item, idx) => (
+            <span key={`${item}-${idx}`} className="v3-marquee-chip">
+              {item}
+            </span>
+          ))}
+        </div>
+      </div>
+
+      {/* ===== 3. ANKER-STYLE INTERACTIVE 4-PILLAR ECOSYSTEM MATRIX ===== */}
+      <section className="v3-luminous-section is-white" aria-label="平台四大核心能力矩阵">
+        <div className="v3-shell">
+          <div className="v3-luminous-head" data-v3-reveal="">
+            <div>
+              <span className="v3-eyebrow-light">ECOSYSTEM ARCHITECTURE</span>
+              <h2>不止于招聘信息流，更是可验证的青年成长与寻才生态</h2>
+            </div>
+            <p>点击或悬停下方四大核心板块，探索星光计划如何把内容种草、实战历练与双向人才匹配融为一体。</p>
+          </div>
+
+          <div className="v3-matrix-stage" data-v3-reveal="">
+            <div className="v3-matrix-tabs" role="tablist" aria-label="核心引擎切换">
+              {MATRIX_PILLARS.map((pillar, idx) => {
+                const active = activePillar === idx;
+                return (
+                  <button
+                    key={pillar.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    className={`v3-matrix-tab ${active ? "is-active" : ""}`}
+                    onClick={() => setActivePillar(idx)}
+                    onMouseEnter={() => setActivePillar(idx)}
+                  >
+                    <small>{pillar.badge}</small>
+                    <strong>{pillar.title}</strong>
+                    <p>{pillar.headline}</p>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="v3-matrix-showcase" role="tabpanel">
+              <div className="v3-matrix-visual">
+                <SafeCoverImg src={currentPillar.image} seed={currentPillar.id} alt={currentPillar.title} />
+                <span className="v3-matrix-float-pill">{currentPillar.floatingTag}</span>
+              </div>
+              <div className="v3-matrix-detail">
+                <span className="v3-eyebrow-light">{currentPillar.badge}</span>
+                <h3>{currentPillar.headline}</h3>
+                <p>{currentPillar.desc}</p>
+                <div className="v3-matrix-points">
+                  {currentPillar.metrics.map((m) => (
+                    <span key={m}>✓ {m}</span>
+                  ))}
+                </div>
+                <div>
+                  <a className="v3-btn v3-btn-primary" href={currentPillar.ctaHref}>
+                    {currentPillar.ctaLabel} →
+                  </a>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ===== 4. HORIZONTAL DRAGGABLE & SLIDING JA PRACTICE SHOWCASE ===== */}
+      <section className="v3-luminous-section is-ice" aria-label="青年成就实践现场滑动视窗">
+        <div className="v3-shell">
+          <div className="v3-luminous-head" data-v3-reveal="">
+            <div>
+              <span className="v3-eyebrow-light">YOUTH ACHIEVEMENT IN ACTION</span>
+              <h2>走进真实的实践现场 · 左右滑动探索</h2>
+            </div>
+            <div className="v3-slider-controls">
+              <button type="button" className="v3-slider-arrow" onClick={() => slideBy(-1)} aria-label="向左滑动">
+                ←
+              </button>
+              <button type="button" className="v3-slider-arrow" onClick={() => slideBy(1)} aria-label="向右滑动">
+                →
+              </button>
+            </div>
+          </div>
+
+          <div
+            ref={sliderRef}
+            className="v3-horizontal-slider"
+            onScroll={onSliderScroll}
+          >
+            {SLIDER_STORIES.map((story) => (
+              <a key={story.title} href={story.href} className="v3-slide-card">
+                <div className="v3-slide-media">
+                  <SafeCoverImg src={story.image} seed={story.title} alt={story.title} />
+                  <span className="v3-slide-badge">{story.tag}</span>
+                </div>
+                <div className="v3-slide-body">
+                  <h3>{story.title}</h3>
+                  <p>{story.desc}</p>
+                  <span className="v3-slide-more">探索相关机会与内容 ↗</span>
+                </div>
+              </a>
+            ))}
+          </div>
+
+          <div className="v3-slider-progress-rail" aria-hidden="true">
+            <div
+              className="v3-slider-progress-thumb"
+              style={{ transform: `translateX(${sliderProgress * 220}%)` }}
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* ===== 5. LIVE FILTERABLE CATALOG SECTIONS: CONTENT -> INTERNSHIPS -> ACTIVITIES ===== */}
       <HomeSections />
 
-      {/* ===== Contact Team Section ===== */}
-      <section className="v3-home-section is-deeper" id="contact">
+      {/* ===== 6. STICKY SCROLLYTELLING 4-STEP FLYWHEEL ===== */}
+      <section className="v3-luminous-section is-white" id="journey" aria-label="四步成长与认证闭环">
         <div className="v3-shell">
-          <div className="v3-contact-grid">
+          <div className="v3-luminous-head" data-v3-reveal="">
             <div>
-              <span className="v3-eyebrow">CONTACT TEAM</span>
-              <h2 style={{ fontSize: "28px", fontWeight: 600, color: "#fff", margin: "12px 0 12px" }}>
-                联系星光计划项目团队
-              </h2>
-              <p style={{ color: "rgba(238,243,244,0.74)", fontSize: "14px", lineHeight: 1.75, marginBottom: "20px" }}>
-                无论你是希望发布实习与共创课题的合作企业、寻求实践成长的高校青年，还是机构合作伙伴，都欢迎与项目团队直接取得联系。
-              </p>
-              <div style={{ padding: "14px 16px", borderRadius: "8px", background: "rgba(255,255,255,0.04)", border: "1px solid rgba(153,217,223,0.16)", fontSize: "13px" }}>
-                <div style={{ color: "#99d9df", marginBottom: "4px" }}>项目组官方联系邮箱</div>
-                <strong style={{ color: "#fff", fontSize: "15px" }}>ruthyanghao@hotmail.com</strong>
+              <span className="v3-eyebrow-light">GROWTH & CERTIFICATION FLYWHEEL</span>
+              <h2>每一步投入，都转化为可携带的认证资产</h2>
+            </div>
+            <p>向下滚动或点击步骤卡片，查看从机会探索、项目实战到官方画像认证的完整联动链路。</p>
+          </div>
+
+          <div className="v3-journey-grid">
+            <div className="v3-journey-sticky">
+              <div className="v3-journey-frame">
+                <SafeCoverImg src={currentJourney.image} seed={currentJourney.code} alt={currentJourney.title} />
+                <div className="v3-journey-overlay">
+                  <div className="v3-journey-step-pill">
+                    <b>{currentJourney.no}</b>
+                    <span>{currentJourney.code}</span>
+                  </div>
+                  <h3>{currentJourney.title}</h3>
+                </div>
+                <div className="v3-journey-progress">
+                  <i style={{ width: `${((activeJourney + 1) / JOURNEY_STEPS.length) * 100}%` }} />
+                </div>
               </div>
             </div>
 
-            <form className="v3-contact-form" onSubmit={handleContactSubmit}>
+            <div className="v3-journey-steps">
+              {JOURNEY_STEPS.map((st, idx) => (
+                <article
+                  key={st.code}
+                  ref={(el) => {
+                    journeyRefs.current[idx] = el;
+                  }}
+                  data-step-index={idx}
+                  className={`v3-journey-card ${activeJourney === idx ? "is-active" : ""}`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setActiveJourney(idx)}
+                    style={{ background: "none", border: 0, padding: 0, textAlign: "left", cursor: "pointer", display: "grid", gap: "8px", font: "inherit", color: "inherit" }}
+                  >
+                    <span className="v3-journey-card-head">
+                      <span className="v3-journey-num">{st.no}</span>
+                      <small>{st.code}</small>
+                    </span>
+                    <h3>{st.title}</h3>
+                    <p>{st.desc}</p>
+                  </button>
+                  <a href={st.linkHref}>
+                    {st.linkLabel}
+                  </a>
+                </article>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ===== 7. DUAL ECOSYSTEM PORTAL CARDS (STUDENTS × ENTERPRISES) ===== */}
+      <section className="v3-luminous-section is-ice" aria-label="学生与企业双端赋能">
+        <div className="v3-shell">
+          <div className="v3-dual-portal-grid" data-v3-reveal="">
+            <article className="v3-portal-spotlight-card">
+              <div className="v3-portal-spotlight-media">
+                <SafeCoverImg src="/media/ja-career-fair.jpg" seed="for-students" alt="青年学生成长空间" />
+                <span>FOR STUDENTS · 学生空间</span>
+              </div>
+              <div className="v3-portal-spotlight-body">
+                <h3>为高校青年打造「在线简历 + 五要素认证画像」</h3>
+                <ul>
+                  <li>内置多款科技感个人头像即选即用，支持私有 PDF 简历与结构化在线履历双轨管理</li>
+                  <li>参与官方及企业训练营、共创营与认证实习，点亮「✦ 星光计划官方认证」与「✦ 星光伙伴」徽章</li>
+                  <li>一键导出 7 / 30 / 90 天限时脱敏画像链接，通过多邮箱智能投递器直达心仪企业 HR</li>
+                </ul>
+                <a className="v3-btn v3-btn-primary" href="/auth/student">
+                  进入学生成长空间 →
+                </a>
+              </div>
+            </article>
+
+            <article className="v3-portal-spotlight-card is-enterprise">
+              <div className="v3-portal-spotlight-media">
+                <SafeCoverImg src="/media/ja-roundtable.jpg" seed="for-enterprises" alt="合作企业共创工作台" />
+                <span>FOR ENTERPRISES · 企业工作台</span>
+              </div>
+              <div className="v3-portal-spotlight-body">
+                <h3>为合作企业连接「雇主品牌种草 + 高信噪比人才库」</h3>
+                <ul>
+                  <li>内置科技感企业品牌徽标库与官方实景封面库，公众号级双栏实时预览编辑器轻松输出雇主洞察</li>
+                  <li>一站式发布实习岗位与商业真题共创营，在线筛选报名问卷并在期满后一键颁发官方实践认证</li>
+                  <li>认证企业独享高校青年人才库，按学校、年级、技能与认证项目精准检索，直获学生邮箱主动邀约</li>
+                </ul>
+                <a className="v3-btn v3-btn-teal-outline" href="/auth/enterprise">
+                  企业入驻与工作台登录 →
+                </a>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      {/* ===== 8. CONTACT TEAM SECTION ===== */}
+      <section className="v3-luminous-section is-white" id="contact">
+        <div className="v3-shell">
+          <div className="v3-contact-grid v3-contact-luminous" data-v3-reveal="">
+            <div>
+              <span className="v3-eyebrow-light">CONTACT TEAM</span>
+              <h2 style={{ fontSize: "28px", fontWeight: 700, color: "#122c38", margin: "10px 0 12px" }}>
+                联系星光计划项目团队
+              </h2>
+              <p style={{ color: "#4b6671", fontSize: "14px", lineHeight: 1.78, marginBottom: "22px" }}>
+                无论你是希望入驻发布实习与商业共创课题的合作企业、寻求实战历练的高校青年，还是生态合作伙伴，欢迎随时与项目组取得联系。
+              </p>
+              <div style={{ padding: "16px 18px", borderRadius: "12px", background: "#f2f9fa", border: "1px solid #cbe4e8", fontSize: "13px" }}>
+                <div style={{ color: "#007a8c", fontWeight: 600, marginBottom: "4px" }}>项目组官方联系邮箱</div>
+                <strong style={{ color: "#122c38", fontSize: "16px" }}>ruthyanghao@hotmail.com</strong>
+              </div>
+            </div>
+
+            <form className="v3-contact-form v3-contact-form-light" onSubmit={handleContactSubmit}>
               <div className="v3-row-2">
                 <label>
                   <span>姓名或机构名称 *</span>
@@ -130,34 +853,34 @@ export default function StudioHome() {
               </label>
               <label>
                 <span>合作或咨询简述</span>
-                <textarea name="message" rows={3} placeholder="请简述合作意向、实习招募需求或活动咨询内容…" />
+                <textarea name="message" rows={3} placeholder="请简述企业合作意向、实习招募需求或活动咨询内容…" />
               </label>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", flexWrap: "wrap" }}>
-                <label style={{ display: "inline-flex", alignItems: "center", gap: "8px", fontSize: "12px", color: "rgba(238,243,244,0.72)" }}>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: "8px", fontSize: "12px", color: "#4b6671" }}>
                   <input type="checkbox" required style={{ width: "15px", height: "15px" }} />
                   <span>
-                    已阅读并同意 <a href="/privacy" style={{ color: "#99d9df", textDecoration: "underline" }}>《隐私政策》</a> 与{" "}
-                    <a href="/terms" style={{ color: "#99d9df", textDecoration: "underline" }}>《平台使用规则》</a>
+                    已阅读并同意 <a href="/privacy" style={{ color: "#008b9c", textDecoration: "underline" }}>《隐私政策》</a> 与{" "}
+                    <a href="/terms" style={{ color: "#008b9c", textDecoration: "underline" }}>《平台使用规则》</a>
                   </span>
                 </label>
                 <button type="submit" className="v3-btn v3-btn-primary">
-                  发送合作与咨询邮件
+                  发送合作与咨询邮件 →
                 </button>
               </div>
-              {contactMsg && <p role="status" style={{ margin: 0, fontSize: "13px", color: "#99d9df" }}>{contactMsg}</p>}
+              {contactMsg && <p role="status" style={{ margin: 0, fontSize: "13px", color: "#007a8c", fontWeight: 500 }}>{contactMsg}</p>}
             </form>
           </div>
         </div>
       </section>
 
-      {/* ===== Compliance Footer ===== */}
+      {/* ===== 9. COMPLIANCE FOOTER ===== */}
       <footer className="v3-footer">
         <div className="v3-shell">
           <div className="v3-footer-top">
             <div className="v3-footer-col">
               <img src="/media/home-design/star-plan-logo.webp" alt="星光计划" style={{ height: "34px", width: "auto", marginBottom: "8px" }} />
               <p style={{ margin: 0, lineHeight: 1.7, maxWidth: "340px" }}>
-                星光计划：连接青年、企业与真实成长机会，沉淀可验证的项目画像与实践履历。
+                星光计划：连接青年、企业与真实成长机会，沉淀可验证的五要素项目画像与实践履历。
               </p>
             </div>
             <div className="v3-footer-col">

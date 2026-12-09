@@ -30,6 +30,6 @@ test("enterprise profile waits for persisted data instead of showing built-in id
   assert.match(source, /key=\{enterpriseProfile\?\.id \|\| "new-enterprise-profile"\}/);
   assert.doesNotMatch(source, /old\.name \|\| "湖南示例企业"/);
   assert.doesNotMatch(source, /old\.website \|\| "https:\/\/example\.com"/);
-  assert.match(source, /aria-label="尚未上传企业 Logo"/);
+  assert.match(source, /TechAvatarPicker[\s\S]*?kind="enterprise"/);
   assert.match(source, /\[form\.companySize, form\.city, form\.address\][\s\S]*?\.filter\(\(value\) => value\.trim\(\)\)/);
 });
