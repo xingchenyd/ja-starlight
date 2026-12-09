@@ -142,15 +142,63 @@ const JOURNEY_STEPS = [
   },
 ];
 
-const MARQUEE_ITEMS = [
-  "✦ 五要素可核验项目画像",
-  "✦ 100% 审核认证企业实习",
-  "✦ 多邮箱一键带画像直投 HR",
-  "✦ 青年成就真实商业共创营",
-  "✦ 认证企业专属高校人才库",
-  "✦ 7 / 30 / 90 天限时脱敏作品集链接",
-  "✦ 公众号级双栏实时图文工作台",
-  "✦ 星光伙伴官方荣誉认证体系",
+const ECOSYSTEM_TRACKS = [
+  {
+    code: "01 · AI & AGENT",
+    title: "生成式 AI 与智能体产品共创",
+    meta: "企业真题评测 · 核心产品实习直通",
+    emblem: "/media/avatars/ent-01.svg",
+    href: "#jobs-section",
+  },
+  {
+    code: "02 · SMART HARDWARE",
+    title: "消费级智能硬件与全球化出海",
+    meta: "场景体验内测 · 硬件交互共创营",
+    emblem: "/media/avatars/ent-02.svg",
+    href: "#activities-section",
+  },
+  {
+    code: "03 · DATA & GROWTH",
+    title: "商业数据分析与数字化增长实战",
+    meta: "真实漏斗建模 · 一线导师复盘专栏",
+    emblem: "/media/avatars/ent-03.svg",
+    href: "#content-section",
+  },
+  {
+    code: "04 · JA STUDENT CO.",
+    title: "青年成就学生公司 0 到 1 创业路演",
+    meta: "跨校组队实战 · 年度商业成果盛典",
+    emblem: "/media/avatars/ent-04.svg",
+    href: "#activities-section",
+  },
+  {
+    code: "05 · PRODUCT & UX",
+    title: "数字产品交互设计与青年用户深访",
+    meta: "高保真原型打磨 · 限时作品集直投",
+    emblem: "/media/avatars/ent-05.svg",
+    href: "#jobs-section",
+  },
+  {
+    code: "06 · GREEN TECH",
+    title: "新能源储能与绿色智造一线研学",
+    meta: "走进标杆研发产线 · 名企开放日",
+    emblem: "/media/avatars/ent-06.svg",
+    href: "#activities-section",
+  },
+  {
+    code: "07 · CLOUD & FULLSTACK",
+    title: "全栈软件工程与前沿技术架构历练",
+    meta: "真实工程交付 · 认证企业人才库建联",
+    emblem: "/media/avatars/ent-07.svg",
+    href: "#jobs-section",
+  },
+  {
+    code: "08 · ESG & LEADERSHIP",
+    title: "可持续商业创新与青年领导力对话",
+    meta: "校企圆桌峰会 · 星光伙伴荣誉遴选",
+    emblem: "/media/avatars/ent-08.svg",
+    href: "#content-section",
+  },
 ];
 
 export default function StudioHome() {
@@ -200,11 +248,44 @@ export default function StudioHome() {
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
-  // Preload hero-bg.mp4 into an in-memory Blob URL and smoothly promote it so every loop cycle runs 100% from RAM without HTTP Range stalls
+  // Mobile-safe autoplay unlock + in-memory Blob URL promotion for zero-stutter looping across iOS Safari, WeChat & Android
   useEffect(() => {
     let cancelled = false;
     let objectUrl = "";
     let handoffTimer: ReturnType<typeof setTimeout> | null = null;
+    let ramPromoted = false;
+
+    const enforceMobileInlineAttrs = (v: HTMLVideoElement | null) => {
+      if (!v) return;
+      v.defaultMuted = true;
+      v.muted = true;
+      v.playsInline = true;
+      v.setAttribute("muted", "");
+      v.setAttribute("playsinline", "");
+      v.setAttribute("webkit-playsinline", "true");
+      v.setAttribute("x5-playsinline", "true");
+      v.setAttribute("x5-video-player-type", "h5-page");
+    };
+
+    enforceMobileInlineAttrs(streamVideoRef.current);
+    enforceMobileInlineAttrs(ramVideoRef.current);
+    streamVideoRef.current?.play().catch(() => {});
+
+    const unlockPlayback = () => {
+      const target = ramPromoted ? ramVideoRef.current : streamVideoRef.current;
+      if (target && target.paused) {
+        enforceMobileInlineAttrs(target);
+        target.play().catch(() => {});
+      }
+    };
+    const onVis = () => {
+      if (document.visibilityState === "visible") unlockPlayback();
+    };
+
+    window.addEventListener("touchstart", unlockPlayback, { passive: true, once: true });
+    window.addEventListener("pointerdown", unlockPlayback, { passive: true, once: true });
+    window.addEventListener("scroll", unlockPlayback, { passive: true, once: true });
+    document.addEventListener("visibilitychange", onVis);
 
     fetch("/media/hero-bg.mp4", { cache: "force-cache" })
       .then((res) => (res.ok ? res.blob() : Promise.reject(new Error("skip blob"))))
@@ -212,11 +293,12 @@ export default function StudioHome() {
         if (cancelled || !ramVideoRef.current) return;
         objectUrl = URL.createObjectURL(blob);
         const ramVid = ramVideoRef.current;
-        const onCanPlayThrough = () => {
-          ramVid.removeEventListener("canplaythrough", onCanPlayThrough);
+        enforceMobileInlineAttrs(ramVid);
+        const onLoadedData = () => {
+          ramVid.removeEventListener("loadeddata", onLoadedData);
           if (cancelled) return;
           const streamVid = streamVideoRef.current;
-          if (streamVid && Number.isFinite(streamVid.currentTime)) {
+          if (streamVid && Number.isFinite(streamVid.currentTime) && streamVid.currentTime > 0) {
             try {
               ramVid.currentTime = streamVid.currentTime;
             } catch {
@@ -229,6 +311,7 @@ export default function StudioHome() {
               window.requestAnimationFrame(() =>
                 window.requestAnimationFrame(() => {
                   if (cancelled) return;
+                  ramPromoted = true;
                   setRamVideoReady(true);
                   handoffTimer = setTimeout(() => {
                     if (!cancelled && streamVideoRef.current) {
@@ -240,16 +323,20 @@ export default function StudioHome() {
             })
             .catch(() => {});
         };
-        ramVid.addEventListener("canplaythrough", onCanPlayThrough);
+        ramVid.addEventListener("loadeddata", onLoadedData);
         ramVid.src = objectUrl;
         ramVid.load();
       })
       .catch(() => {
-        // Fallback stays on progressive streamVideoRef seamlessly
+        // Fallback stays on 206 byte-range progressive streamVideoRef seamlessly
       });
 
     return () => {
       cancelled = true;
+      window.removeEventListener("touchstart", unlockPlayback);
+      window.removeEventListener("pointerdown", unlockPlayback);
+      window.removeEventListener("scroll", unlockPlayback);
+      document.removeEventListener("visibilitychange", onVis);
       if (handoffTimer) clearTimeout(handoffTimer);
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
@@ -261,7 +348,6 @@ export default function StudioHome() {
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
     let raf = 0;
     let width = 0;
@@ -347,9 +433,21 @@ export default function StudioHome() {
     };
   }, []);
 
-  // Scroll-triggered reveal animation + Journey scrollytelling active step observer
+  // Scroll-triggered reveal animation (short-viewport & landscape-safe) + Journey scrollytelling active step observer
   useEffect(() => {
     const revealEls = Array.from(document.querySelectorAll<HTMLElement>("[data-v3-reveal]"));
+    const sweepVisible = () => {
+      const vh = window.innerHeight || 800;
+      revealEls.forEach((el) => {
+        if (!el.classList.contains("is-visible")) {
+          const rect = el.getBoundingClientRect();
+          if (rect.top < vh * 0.98 && rect.bottom > 0) {
+            el.classList.add("is-visible");
+          }
+        }
+      });
+    };
+
     const revealObs = new IntersectionObserver(
       (entries) => {
         entries.forEach((entry) => {
@@ -358,9 +456,12 @@ export default function StudioHome() {
           }
         });
       },
-      { threshold: 0.12, rootMargin: "0px 0px -40px 0px" },
+      { threshold: 0.01, rootMargin: "0px 0px 48px 0px" },
     );
     revealEls.forEach((el) => revealObs.observe(el));
+    sweepVisible();
+    window.addEventListener("scroll", sweepVisible, { passive: true });
+    window.addEventListener("resize", sweepVisible, { passive: true });
 
     const stepObs = new IntersectionObserver(
       (entries) => {
@@ -371,13 +472,15 @@ export default function StudioHome() {
           }
         });
       },
-      { threshold: 0.55 },
+      { threshold: 0.32 },
     );
     journeyRefs.current.forEach((el) => el && stepObs.observe(el));
 
     return () => {
       revealObs.disconnect();
       stepObs.disconnect();
+      window.removeEventListener("scroll", sweepVisible);
+      window.removeEventListener("resize", sweepVisible);
     };
   }, []);
 
@@ -592,16 +695,43 @@ export default function StudioHome() {
         </div>
       </section>
 
-      {/* ===== 2. INFINITE CAPABILITY MARQUEE STRIP ===== */}
-      <div className="v3-marquee-wrap" aria-label="平台核心特性巡礼">
-        <div className="v3-marquee-track">
-          {[...MARQUEE_ITEMS, ...MARQUEE_ITEMS].map((item, idx) => (
-            <span key={`${item}-${idx}`} className="v3-marquee-chip">
-              {item}
-            </span>
-          ))}
+      {/* ===== 2. ARCHITECTURAL KINETIC CO-CREATION TRACKS SHOWCASE BAND ===== */}
+      <section className="v3-kinetic-band" id="matrix-section" aria-label="八大前沿校企共创与实习赛道">
+        <div className="v3-shell v3-kinetic-head">
+          <div className="v3-kinetic-head-left">
+            <span className="v3-kinetic-live-dot" aria-hidden="true" />
+            <span className="v3-kinetic-eyebrow">FRONTIER CO-CREATION TRACKS</span>
+            <strong>连接高校青年与前沿产业的八大实战赛道</strong>
+          </div>
+          <span className="v3-kinetic-hint">点击任一赛道直达在招机会与共创课题 ↗</span>
         </div>
-      </div>
+
+        <div className="v3-kinetic-viewport">
+          <div className="v3-kinetic-track">
+            {[...ECOSYSTEM_TRACKS, ...ECOSYSTEM_TRACKS].map((track, idx) => (
+              <a
+                key={`${track.code}-${idx}`}
+                href={track.href}
+                className="v3-kinetic-card"
+                aria-hidden={idx >= ECOSYSTEM_TRACKS.length ? true : undefined}
+                tabIndex={idx >= ECOSYSTEM_TRACKS.length ? -1 : undefined}
+              >
+                <div className="v3-kinetic-emblem">
+                  <img src={track.emblem} alt="" loading="lazy" />
+                </div>
+                <div className="v3-kinetic-body">
+                  <div className="v3-kinetic-top">
+                    <small>{track.code}</small>
+                    <i aria-hidden="true">↗</i>
+                  </div>
+                  <strong>{track.title}</strong>
+                  <span>{track.meta}</span>
+                </div>
+              </a>
+            ))}
+          </div>
+        </div>
+      </section>
 
       {/* ===== 3. ANKER-STYLE INTERACTIVE 4-PILLAR ECOSYSTEM MATRIX ===== */}
       <section className="v3-luminous-section is-white" aria-label="平台四大核心能力矩阵">
