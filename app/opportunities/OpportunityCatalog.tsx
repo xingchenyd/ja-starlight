@@ -8,7 +8,7 @@ import { catalogFilterUrl, parseCatalogFilters } from "../../lib/catalog/catalog
 import SmartEmailApplyModal from "../components/SmartEmailApplyModal";
 import { SafeAvatarImg } from "../components/SafeImage";
 
-const baseCategories = ["全部类别", "产品运营", "技术研发", "数据分析", "品牌内容", "智能制造", "金融与商业", "项目实践", "公益实践"];
+const baseCategories = ["全部类别", "产品运营", "技术研发", "数据分析", "品牌内容", "数字化与AI", "智能制造", "金融与商业", "综合职能", "项目实践", "公益实践"];
 const salaryTiers = [
   { id: "all", label: "薪资不限", min: 0, max: 99999 },
   { id: "100-150", label: "100–150 元/天", min: 100, max: 150 },
@@ -160,6 +160,7 @@ export default function OpportunityCatalog({ initialQuery, initialCategory }: { 
             <div>
               <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "4px", flexWrap: "wrap" }}>
                 <span className="v3-badge v3-badge-neutral">{job.jobCategory}</span>
+                {job.programName && <span className="v3-badge v3-badge-star-partner">✦ {job.programName}</span>}
                 <a href={`/companies/${encodeURIComponent(job.company)}`} style={{ fontSize: "13px", color: "#008b9c", fontWeight: 500 }}>{job.company}</a>
               </div>
               <h2 style={{ margin: 0, fontSize: "17px", fontWeight: 600, color: "#18303a" }}>
@@ -169,12 +170,19 @@ export default function OpportunityCatalog({ initialQuery, initialCategory }: { 
             <div>
               <p style={{ margin: "0 0 6px", fontSize: "13px", color: "#4e6872", lineHeight: 1.5 }}>{job.summary}</p>
               <small style={{ fontSize: "12px", color: "#738b94" }}>
-                {[job.city || "长沙", job.mode, job.duration, job.salary || "薪资面议", `HR邮箱：${job.contactEmail}`].filter(Boolean).join(" · ")}
+                {[
+                  job.city || "长沙",
+                  job.mode,
+                  job.duration,
+                  job.salary || "薪资面议",
+                  job.returnOffer ? "可转正" : "",
+                  job.contactEmail ? `HR邮箱：${job.contactEmail}` : job.applyQrCode ? "支持扫码投递" : job.applyUrl ? "支持在线网申" : "",
+                ].filter(Boolean).join(" · ")}
               </small>
             </div>
             <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
               <button type="button" className="v3-btn v3-btn-primary" onClick={() => setApplyJob(job)}>
-                发送邮件投递
+                {job.applyQrCode && !job.contactEmail ? "扫码投递" : "立即投递"}
               </button>
               <a className="v3-btn v3-btn-secondary" href={`/opportunities/${encodeURIComponent(job.id)}`}>
                 岗位详情

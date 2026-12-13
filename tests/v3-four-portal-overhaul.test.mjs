@@ -35,13 +35,49 @@ test("Retired campus operations endpoints return 410 Gone", async () => {
 });
 
 test("Review Portal routes normalize cleanly and exclude Tech-Owner-only tabs", async () => {
-  const reviewRoutes = await import("../lib/ui/review-routes.ts");
+  const [reviewRoutes, jaRoutes] = await Promise.all([
+    import("../lib/ui/review-routes.ts"),
+    import("../lib/ui/ja-routes.ts"),
+  ]);
   assert.equal(reviewRoutes.reviewConsolePath("publish-content"), "/review-console/publish-content");
   assert.equal(reviewRoutes.normalizeReviewTab("keys"), "review");
   assert.equal(reviewRoutes.normalizeReviewTab("system"), "review");
   assert.equal(reviewRoutes.normalizeReviewTab("security"), "review");
+  assert.equal(reviewRoutes.normalizeReviewTab("accounts"), "review");
+  assert.equal(reviewRoutes.normalizeReviewTab("ecosystem"), "review");
+  assert.equal(jaRoutes.jaConsolePath("accounts"), "/ja-console/accounts");
+  assert.equal(jaRoutes.jaConsolePath("ecosystem"), "/ja-console/ecosystem");
   assert.equal(reviewRoutes.reviewLoginReturnPath("/review-console/dashboard"), "/review-console/dashboard");
   assert.equal(reviewRoutes.reviewLoginReturnPath("/ja-console/keys"), "/review-console/review");
+});
+
+test("Tech-Owner account provisioning, credential rotation, and QR-code job readiness are enforced", async () => {
+  const [techAccountsApi, readiness, v3Css] = await Promise.all([
+    readFile(new URL("../app/api/tech-accounts/route.ts", import.meta.url), "utf8"),
+    import("../lib/services/publish-readiness.ts"),
+    readFile(new URL("../app/enterprise-v3.css", import.meta.url), "utf8"),
+  ]);
+  assert.match(techAccountsApi, /requireTechOwner/);
+  assert.match(techAccountsApi, /provision-enterprise/);
+  assert.match(techAccountsApi, /provision-enterprise-job/);
+  assert.match(techAccountsApi, /provision-student/);
+  assert.match(techAccountsApi, /update-credentials/);
+  assert.match(techAccountsApi, /send-broadcast/);
+  assert.match(techAccountsApi, /export-full-snapshot/);
+  assert.match(techAccountsApi, /status: 403/);
+  const qrJobReady = readiness.buildPublishReadiness(
+    "job",
+    {
+      title: "宣传推广实习生",
+      company: "高诺集团",
+      summary: "加入高诺集团菁英种子计划参与品牌自媒体与内容策划。",
+      applyQrCode: "/api/files?key=media/qr.png",
+      responsibilities: "协同公司自媒体搭建运营\n负责新闻撰写与活动拍摄剪辑",
+    },
+    [],
+  );
+  assert.deepEqual(qrJobReady.map((x) => x.complete), [true, true, true]);
+  assert.match(v3Css, /\.auth-password button[\s\S]*position:\s*absolute\s*!important/);
 });
 
 test("Key prefixes and dual cookies distinguish Reviewer vs Tech Owner credentials", async () => {

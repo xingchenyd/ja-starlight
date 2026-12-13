@@ -86,6 +86,8 @@ test("Tech Owner console and Review console render their respective module scope
   assert.match(techHtml, /6\. 密钥管理与审核授权/);
   assert.match(techHtml, /7\. 模块开关与系统运维/);
   assert.match(techHtml, /8\. 账号风控与安全审计/);
+  assert.match(techHtml, /9\. 账号代录与邮箱密码管理/);
+  assert.match(techHtml, /10\. 合作线索 · 广播 · 巡检备份/);
 
   assert.match(reviewHtml, /专业审核端/);
   assert.match(reviewHtml, /1\. 发布内容/);
@@ -93,6 +95,7 @@ test("Tech Owner console and Review console render their respective module scope
   assert.match(reviewHtml, /4\. 数据看板/);
   assert.match(reviewHtml, /5\. 运营操作与学生画像/);
   assert.doesNotMatch(reviewHtml, /6\. 密钥管理与审核授权/);
+  assert.doesNotMatch(reviewHtml, /9\. 账号代录与邮箱密码管理/);
 });
 
 test("historical sample opportunity is not rendered as a live vacancy", async () => {

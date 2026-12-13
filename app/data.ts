@@ -25,6 +25,29 @@ export type Job = {
   salaryMin?: number;
   salaryMax?: number;
   industry?: string;
+  programName?: string;
+  returnOffer?: boolean;
+  applyQrCode?: string;
+  applyUrl?: string;
+  applyNote?: string;
+  companySlogan?: string;
+};
+
+export type PublicCompanyProfile = {
+  name: string;
+  logoUrl?: string;
+  industry?: string;
+  city?: string;
+  slogan?: string;
+  foundedYear?: string;
+  companySize?: string;
+  intro?: string;
+  honors?: string[];
+  businessSegments?: string[];
+  address?: string;
+  website?: string;
+  recruitQrCode?: string;
+  verified?: boolean;
 };
 export type RegistrationField = {
   id: string;

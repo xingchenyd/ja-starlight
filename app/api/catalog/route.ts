@@ -18,6 +18,12 @@ function parse(row: Record<string, unknown>): (Record<string, unknown> & { paylo
       const company = String(payload.company || row.orgName || "合作企业");
       const rawLogo = String(payload.logoUrl || ownerLogo || "").trim();
       payload.logoUrl = resolveEnterpriseLogo(rawLogo, company);
+      if (!payload.companySlogan && row.ownerSlogan) {
+        payload.companySlogan = String(row.ownerSlogan);
+      }
+      if (!payload.applyQrCode && !payload.contactEmail && !payload.applyUrl && row.ownerRecruitQr) {
+        payload.applyQrCode = String(row.ownerRecruitQr);
+      }
     } else if (kind === "content" || kind === "activity") {
       payload.cover = resolveCoverImage(String(payload.cover || ""), String(payload.title || row.id || ""));
     }
@@ -46,16 +52,95 @@ const ENRICHED_SELECT = `
         LIMIT 1
       ),
       ''
-    ) AS ownerLogo
+    ) AS ownerLogo,
+    COALESCE(
+      (
+        SELECT json_extract(ep.payload,'$.slogan')
+        FROM workspace_records ep
+        WHERE ep.owner_id = w.owner_id AND ep.kind = 'enterprise-profile' AND ep.archived_at IS NULL
+        ORDER BY ep.updated_at DESC
+        LIMIT 1
+      ),
+      ''
+    ) AS ownerSlogan,
+    COALESCE(
+      (
+        SELECT json_extract(ep.payload,'$.recruitQrCode')
+        FROM workspace_records ep
+        WHERE ep.owner_id = w.owner_id AND ep.kind = 'enterprise-profile' AND ep.archived_at IS NULL
+        ORDER BY ep.updated_at DESC
+        LIMIT 1
+      ),
+      ''
+    ) AS ownerRecruitQr
   FROM workspace_records w
   LEFT JOIN users u ON u.id = w.owner_id
   LEFT JOIN organizations o ON o.owner_id = w.owner_id
 `;
 
+function splitTags(value: unknown): string[] {
+  if (Array.isArray(value)) return value.map((x) => String(x || "").trim()).filter(Boolean);
+  return String(value || "")
+    .split(/[\n,，、；;]+/)
+    .map((x) => x.trim())
+    .filter(Boolean);
+}
+
 export async function GET(request: Request) {
   await ensureCoreSchema();
   const url = new URL(request.url),
-    id = String(url.searchParams.get("id") || "");
+    id = String(url.searchParams.get("id") || ""),
+    companyQuery = String(url.searchParams.get("company") || "").trim();
+
+  if (companyQuery) {
+    const epRows = await env.DB.prepare(
+      `SELECT w.payload, COALESCE(o.name,'') AS orgName, COALESCE(o.avatar_url, u.avatar_url, '') AS orgLogo, COALESCE(o.verification_status,'pending') AS verificationStatus
+       FROM workspace_records w
+       LEFT JOIN organizations o ON o.owner_id = w.owner_id
+       LEFT JOIN users u ON u.id = w.owner_id
+       WHERE w.kind='enterprise-profile' AND w.archived_at IS NULL
+       ORDER BY w.updated_at DESC`,
+    ).all<{ payload: string; orgName: string; orgLogo: string; verificationStatus: string }>();
+
+    const targetLower = companyQuery.toLowerCase();
+    for (const r of epRows.results) {
+      try {
+        const p = JSON.parse(r.payload) as Record<string, unknown>;
+        const pName = String(p.name || r.orgName || "").trim();
+        if (
+          pName.toLowerCase() === targetLower ||
+          r.orgName.trim().toLowerCase() === targetLower ||
+          (pName && (pName.toLowerCase().includes(targetLower) || targetLower.includes(pName.toLowerCase())))
+        ) {
+          const rawLogo = String(p.logo || p.logoUrl || r.orgLogo || "").trim();
+          return Response.json(
+            {
+              company: {
+                name: pName || companyQuery,
+                logoUrl: resolveEnterpriseLogo(rawLogo, pName || companyQuery),
+                industry: String(p.industry || ""),
+                city: String(p.city || "长沙"),
+                slogan: String(p.slogan || ""),
+                foundedYear: String(p.foundedYear || ""),
+                companySize: String(p.companySize || ""),
+                intro: String(p.intro || ""),
+                honors: splitTags(p.honors),
+                businessSegments: splitTags(p.businessSegments),
+                address: String(p.address || ""),
+                website: String(p.website || ""),
+                recruitQrCode: String(p.recruitQrCode || ""),
+                verified: r.verificationStatus === "verified",
+              },
+            },
+            { headers: { "cache-control": "no-store" } },
+          );
+        }
+      } catch {
+        /* ignore malformed row */
+      }
+    }
+    return Response.json({ company: null }, { headers: { "cache-control": "no-store" } });
+  }
   if (id) {
     const row = await env.DB.prepare(
       `${ENRICHED_SELECT} WHERE w.id=? AND w.kind IN ('job','activity','content') AND w.archived_at IS NULL LIMIT 1`,

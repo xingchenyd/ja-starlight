@@ -18,6 +18,8 @@ import { jaConsoleLocation, jaConsolePath, normalizeJATab } from "../../lib/ui/j
 import { normalizeReviewTab, reviewConsoleLocation, reviewConsolePath } from "../../lib/ui/review-routes";
 import AnalyticsDashboardPanel from "./AnalyticsDashboardPanel";
 import OperationsAndPortraitPanel from "./OperationsAndPortraitPanel";
+import TechAccountProvisionPanel from "./TechAccountProvisionPanel";
+import TechEcosystemOpsPanel from "./TechEcosystemOpsPanel";
 
 type RecordItem = {
   id: string;
@@ -185,6 +187,7 @@ function GovernanceConsoleInner({
   const [userSearch, setUserSearch] = useState("");
   const [blTitle, setBlTitle] = useState("");
   const [blSummary, setBlSummary] = useState("");
+  const [prefillEnterpriseDraft, setPrefillEnterpriseDraft] = useState<{ name: string; email: string; intro?: string } | null>(null);
 
   const businessMenu = useMemo(
     () => [
@@ -202,6 +205,8 @@ function GovernanceConsoleInner({
       { id: "keys", label: "6. 密钥管理与审核授权" },
       { id: "system", label: "7. 模块开关与系统运维" },
       { id: "security", label: "8. 账号风控与安全审计" },
+      { id: "accounts", label: "9. 账号代录与邮箱密码管理" },
+      { id: "ecosystem", label: "10. 合作线索 · 广播 · 巡检备份" },
     ],
     [],
   );
@@ -1146,7 +1151,19 @@ function GovernanceConsoleInner({
               />
             )}
 
-            {/* ==================== 6. [TECH OWNER ONLY] 密钥管理与审核授权 ==================== */}
+            {/* ==================== 6. [TECH OWNER ONLY] 企业与学生账号代录 · 邮箱密码总控 ==================== */}
+            {isTechPortal && tab === "accounts" && (
+              <TechAccountProvisionPanel
+                key={prefillEnterpriseDraft ? `prefill-${prefillEnterpriseDraft.email}-${prefillEnterpriseDraft.name}` : "accounts-panel"}
+                uploadMedia={uploadMedia}
+                onReloadAdmin={loadAdminData}
+                flash={flash}
+                prefillEnterpriseDraft={prefillEnterpriseDraft}
+                onClearPrefill={() => setPrefillEnterpriseDraft(null)}
+              />
+            )}
+
+            {/* ==================== 7. [TECH OWNER ONLY] 密钥管理与审核授权 ==================== */}
             {isTechPortal && tab === "keys" && (
               <div style={{ display: "grid", gap: "18px" }}>
                 <section className="v3-surface-card">
@@ -1444,6 +1461,18 @@ function GovernanceConsoleInner({
                 </section>
               </div>
             )}
+
+            {/* ==================== 10. [TECH OWNER ONLY] 合作线索 · 站内广播 · 评论巡检与快照 ==================== */}
+            {isTechPortal && tab === "ecosystem" && (
+              <TechEcosystemOpsPanel
+                users={users}
+                flash={flash}
+                onConvertLeadToEnterprise={(lead) => {
+                  setPrefillEnterpriseDraft(lead);
+                  navigate("accounts");
+                }}
+              />
+            )}
           </PageTransition>
         </main>
       </div>
@@ -1516,23 +1545,40 @@ function GovernanceConsoleInner({
             {selectedReviewRecord.kind === "job" ? (
               <div style={{ display: "grid", gap: "12px", fontSize: "13px" }}>
                 <div className="v3-resume-kv">
-                  <div><small>岗位类别</small><strong>{String(selectedReviewRecord.payload.jobCategory || "")}</strong></div>
+                  <div><small>岗位类别 / 专项计划</small><strong>{[selectedReviewRecord.payload.jobCategory, selectedReviewRecord.payload.programName].filter(Boolean).join(" · ")}</strong></div>
                   <div><small>城市与方式</small><strong>{String(selectedReviewRecord.payload.city || "长沙")} · {String(selectedReviewRecord.payload.mode || "线下")}</strong></div>
-                  <div><small>薪资待遇</small><strong>{String(selectedReviewRecord.payload.salary || "面议")}</strong></div>
-                  <div><small>HR 投递邮箱</small><strong>{String(selectedReviewRecord.payload.contactEmail || "")}</strong></div>
+                  <div><small>薪资与转正</small><strong>{String(selectedReviewRecord.payload.salary || "面议")}{selectedReviewRecord.payload.returnOffer ? " · 可转正" : ""}</strong></div>
+                  <div>
+                    <small>投递通道</small>
+                    <strong>
+                      {[
+                        selectedReviewRecord.payload.contactEmail ? `邮箱：${String(selectedReviewRecord.payload.contactEmail)}` : "",
+                        selectedReviewRecord.payload.applyQrCode ? "含扫码二维码" : "",
+                        selectedReviewRecord.payload.applyUrl ? "含网申链接" : "",
+                      ].filter(Boolean).join(" / ") || "—"}
+                    </strong>
+                  </div>
                 </div>
+                {Boolean(selectedReviewRecord.payload.applyQrCode) && (
+                  <div style={{ display: "flex", alignItems: "center", gap: "10px", padding: "8px 12px", borderRadius: "8px", background: "#f5fbf9", border: "1px solid #c6e6da" }}>
+                    <img src={String(selectedReviewRecord.payload.applyQrCode)} alt="报名二维码" style={{ width: "68px", height: "68px", objectFit: "contain", background: "#fff", borderRadius: "6px" }} />
+                    <span>{String(selectedReviewRecord.payload.applyNote || "学生端将展示该扫码报名二维码")}</span>
+                  </div>
+                )}
                 <div>
                   <strong>岗位职责：</strong>
                   <ul style={{ margin: "6px 0 0", paddingLeft: "18px" }}>
                     {(Array.isArray(selectedReviewRecord.payload.responsibilities) ? selectedReviewRecord.payload.responsibilities : []).map((r) => <li key={String(r)}>{String(r)}</li>)}
                   </ul>
                 </div>
-                <div>
-                  <strong>能力要求：</strong>
-                  <ul style={{ margin: "6px 0 0", paddingLeft: "18px" }}>
-                    {(Array.isArray(selectedReviewRecord.payload.requirements) ? selectedReviewRecord.payload.requirements : []).map((r) => <li key={String(r)}>{String(r)}</li>)}
-                  </ul>
-                </div>
+                {Array.isArray(selectedReviewRecord.payload.requirements) && selectedReviewRecord.payload.requirements.length > 0 && (
+                  <div>
+                    <strong>能力要求：</strong>
+                    <ul style={{ margin: "6px 0 0", paddingLeft: "18px" }}>
+                      {selectedReviewRecord.payload.requirements.map((r) => <li key={String(r)}>{String(r)}</li>)}
+                    </ul>
+                  </div>
+                )}
               </div>
             ) : (
               <>

@@ -2803,6 +2803,43 @@
     0 10px 22px rgba(10, 114, 84, 0.14) !important;
 }
 
+/* Keep password show/hide toggle strictly anchored inside the right edge of .auth-password */
+.auth-password {
+  position: relative !important;
+  display: block !important;
+  width: 100%;
+}
+.auth-password input {
+  width: 100% !important;
+  box-sizing: border-box !important;
+  padding-right: 78px !important;
+}
+.auth-password button,
+.auth-stage .auth-password button {
+  position: absolute !important;
+  right: 8px !important;
+  top: 50% !important;
+  left: auto !important;
+  bottom: auto !important;
+  transform: translateY(-50%) !important;
+  height: 30px !important;
+  min-height: 30px !important;
+  padding: 0 11px !important;
+  border-radius: 8px !important;
+  font-size: 12px !important;
+  line-height: 1 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: auto !important;
+  margin: 0 !important;
+  z-index: 2;
+}
+.auth-password button:hover:not(:disabled),
+.auth-stage .auth-password button:hover:not(:disabled) {
+  transform: translateY(-50%) !important;
+}
+
 /* C) Danger / Destructive Glass Buttons (Yellow-Green Glass Rim + Clear Caution Text) */
 :is(
   .v3-btn-danger,
@@ -3065,6 +3102,19 @@
 
 /* Mobile Portrait & Narrow Phones (<= 768px) */
 @media (max-width: 768px) {
+  .auth-card,
+  .ja-auth-card {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    padding: 26px 20px !important;
+    box-sizing: border-box !important;
+  }
+  .auth-card footer {
+    margin: 22px -20px -26px !important;
+    padding: 15px 20px !important;
+  }
+
   .v3-shell,
   .v3-header-shell {
     width: calc(100% - 28px);

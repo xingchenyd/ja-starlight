@@ -72,15 +72,20 @@ const jobCategories = [
   "技术研发",
   "数据分析",
   "品牌内容",
+  "数字化与AI",
   "智能制造",
   "金融与商业",
+  "综合职能",
   "项目实践",
   "公益实践",
 ];
-const degreeOptions = ["全部学历", "高中", "大专", "本科", "硕士", "博士"];
+const degreeOptions = ["全部学历", "不限", "高中", "大专", "本科", "硕士", "博士"];
 const industryOptions = [
   "全部行业",
   "互联网AI",
+  "绿色低碳与新材料",
+  "智能制造与装备",
+  "综合产业集团",
   "电子通信半导体",
   "服务业",
   "消费批发零售",
@@ -2649,8 +2654,13 @@ function PublishDialog({
   const [form, setForm] = useState({
     title: String(old.title || ""),
     company: String(old.company || old.publisher || ""),
+    programName: String(old.programName || ""),
+    returnOffer: Boolean(old.returnOffer),
     summary: String(old.summary || ""),
     email: String(old.contactEmail || ""),
+    applyQrCode: String(old.applyQrCode || ""),
+    applyUrl: String(old.applyUrl || ""),
+    applyNote: String(old.applyNote || ""),
     contactName: String(old.contactName || ""),
     contactPhone: String(old.contactPhone || ""),
     city: String(old.city || "长沙"),
@@ -2821,10 +2831,19 @@ function PublishDialog({
     if (kind === "job") {
       const salaryMin = Number(form.salaryMin) || 0;
       const salaryMax = Number(form.salaryMax) || 0;
+      const baseBenefits = (old.benefits as string[] | undefined) || ["企业导师", "真实项目"];
+      const mergedBenefits = form.returnOffer
+        ? Array.from(new Set([...baseBenefits, "表现突出有转正机会"]))
+        : baseBenefits;
       return {
         ...base,
         company: form.company.trim(),
+        programName: form.programName.trim(),
+        returnOffer: Boolean(form.returnOffer),
         contactEmail: form.email.trim(),
+        applyQrCode: form.applyQrCode.trim(),
+        applyUrl: form.applyUrl.trim(),
+        applyNote: form.applyNote.trim(),
         contactName: form.contactName.trim(),
         contactPhone: form.contactPhone.trim(),
         city: form.city.trim() || "长沙",
@@ -2832,21 +2851,24 @@ function PublishDialog({
         industry: form.industry,
         degree: form.degree,
         mode: form.mode,
-        duration: form.duration.trim() || "待定",
+        duration: form.duration.trim() || "周期面议",
         positionCount: Number(form.positionCount) || 1,
         salaryMin,
         salaryMax,
-        salary: salaryMax ? `${salaryMin}-${salaryMax} 元/天` : "薪资面议",
-        tags: [form.category, form.industry, `${form.degree}可投`],
+        salary: salaryMax > 0 ? `${salaryMin}-${salaryMax} 元/天` : "薪资面议",
+        tags: [
+          ...(form.programName.trim() ? [form.programName.trim()] : []),
+          form.category,
+          form.industry,
+          form.degree === "不限" ? "年级专业不限" : `${form.degree}可投`,
+          ...(form.returnOffer ? ["可转正"] : []),
+        ],
         status: isDraft ? "草稿" : "招募中",
         logo: form.company.trim().slice(0, 2) || "企业",
         color: "#00a0af",
         responsibilities: splitLines(form.responsibilities),
         requirements: splitLines(form.requirements),
-        benefits: (old.benefits as string[] | undefined) || [
-          "企业导师",
-          "真实项目",
-        ],
+        benefits: mergedBenefits,
         publishedAt: isDraft
           ? String(old.publishedAt || "")
           : new Date().toLocaleDateString("zh-CN"),
@@ -2893,18 +2915,24 @@ function PublishDialog({
     if (kind !== "job" && !form.cover)
       next.cover = "活动和内容必须上传真实封面";
     if (kind === "job") {
-      if (!/^\S+@\S+\.\S+$/.test(form.email))
-        next.email = "请填写有效的简历接收邮箱";
+      const hasValidEmail = Boolean(form.email.trim() && /^\S+@\S+\.\S+$/.test(form.email.trim()));
+      const hasQr = Boolean(form.applyQrCode.trim());
+      const hasUrl = Boolean(form.applyUrl.trim() && /^https?:\/\//i.test(form.applyUrl.trim()));
+      if (form.email.trim() && !hasValidEmail) {
+        next.email = "简历接收邮箱格式不正确（如仅用扫码或网申投递可留空）";
+      } else if (form.applyUrl.trim() && !hasUrl) {
+        next.email = "网申链接请以 http:// 或 https:// 开头";
+      } else if (!hasValidEmail && !hasQr && !hasUrl) {
+        next.email = "请配置至少一种投递方式：HR 邮箱、扫码二维码或网申链接（三选一）";
+      }
       if (!form.industry) next.industry = "请选择所属行业";
       if (!form.degree) next.degree = "请选择学历要求";
-      if (splitLines(form.responsibilities).length < 2)
-        next.responsibilities = "至少填写 2 条岗位职责";
-      if (splitLines(form.requirements).length < 2)
-        next.requirements = "至少填写 2 条能力要求";
-      const min = Number(form.salaryMin);
-      const max = Number(form.salaryMax);
-      if (min < 0 || max > 500 || min > max)
-        next.salary = "薪资区间应在 0–500 元/天，且下限不能高于上限";
+      if (splitLines(form.responsibilities).length + splitLines(form.requirements).length < 2)
+        next.responsibilities = "至少填写 2 条岗位职责（或职责与要求合计至少 2 条）";
+      const min = Number(form.salaryMin || 0);
+      const max = Number(form.salaryMax || 0);
+      if (min < 0 || max > 500 || (max > 0 && min > max))
+        next.salary = "薪资区间应在 0–500 元/天（留空或填 0 显示为薪资面议）";
     }
     if (kind === "activity") {
       if (!form.date) next.date = "请选择活动日期";
@@ -3181,19 +3209,76 @@ function PublishDialog({
                   )}
                   {kind === "job" && (
                     <>
+                      <label>
+                        <span>专项培养计划名称（选填）</span>
+                        <input
+                          value={form.programName}
+                          onChange={(e) => change("programName", e.target.value)}
+                          placeholder="例如：“菁英种子”计划（无专项名称可留空）"
+                        />
+                      </label>
+                      <label style={{ display: "flex", alignItems: "center", gap: "8px", paddingTop: "22px" }}>
+                        <input
+                          type="checkbox"
+                          checked={Boolean(form.returnOffer)}
+                          onChange={(e) => change("returnOffer", e.target.checked)}
+                          style={{ width: "16px", height: "16px" }}
+                        />
+                        <span>表现突出者提供转正留用机会（选填）</span>
+                      </label>
                       <label className={errors.email ? "has-error" : ""}>
-                        <span>简历接收邮箱 *</span>
+                        <span>投递方式一：HR 简历接收邮箱（与二维码/网申三选一）</span>
                         <input
                           type="email"
                           value={form.email}
                           onChange={(e) => change("email", e.target.value)}
-                          placeholder="hr@example.com"
+                          placeholder="hr@example.com（若采用扫码报名可留空）"
                           aria-invalid={Boolean(errors.email)}
                         />
                         {issue("email")}
                       </label>
                       <label>
-                        <span>招聘联系人</span>
+                        <span>投递方式二：外部网申 / 问卷链接（选填）</span>
+                        <input
+                          type="url"
+                          value={form.applyUrl}
+                          onChange={(e) => change("applyUrl", e.target.value)}
+                          placeholder="https://（飞书/腾讯问卷或官网网申链接）"
+                        />
+                      </label>
+                      <div className="media-upload full" style={{ display: "grid", gap: "8px", padding: "12px 14px", borderRadius: "10px", background: "#f5fbf9", border: "1px solid #c9e6dc" }}>
+                        <span style={{ fontWeight: 600, color: "#143d34" }}>投递方式三：扫码投递 / 报名二维码图片（选填，适配企业招募海报二维码）</span>
+                        <div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
+                          <label className="v3-btn v3-btn-secondary v3-btn-sm" style={{ cursor: "pointer" }}>
+                            上传报名二维码图片
+                            <input
+                              hidden
+                              type="file"
+                              accept="image/*"
+                              onChange={async (e) => {
+                                const f = e.target.files?.[0];
+                                if (!f) return;
+                                const r = await upload(f, "media");
+                                if (r?.url) change("applyQrCode", r.url);
+                              }}
+                            />
+                          </label>
+                          {form.applyQrCode && (
+                            <>
+                              <img src={form.applyQrCode} alt="报名二维码预览" style={{ width: "54px", height: "54px", objectFit: "contain", background: "#fff", borderRadius: "6px", border: "1px solid #cbe2da", padding: "3px" }} />
+                              <button type="button" className="danger-text-btn" onClick={() => change("applyQrCode", "")}>移除二维码</button>
+                            </>
+                          )}
+                          <input
+                            value={form.applyNote}
+                            onChange={(e) => change("applyNote", e.target.value)}
+                            placeholder="扫码提示语（选填，如：欢迎微信扫码填写“菁英种子”实习报名表）"
+                            style={{ flex: 1, minWidth: "220px" }}
+                          />
+                        </div>
+                      </div>
+                      <label>
+                        <span>招聘联系人（选填）</span>
                         <input
                           value={form.contactName}
                           onChange={(e) =>
@@ -3349,7 +3434,7 @@ function PublishDialog({
                   <div
                     className={`salary-editor full ${errors.salary ? "has-error" : ""}`}
                   >
-                    <span>日薪区间（元/天）*</span>
+                    <span>日薪区间（元/天，选填，填 0 或留空则展示为“薪资面议”）</span>
                     <label>
                       下限
                       <input
@@ -3375,26 +3460,26 @@ function PublishDialog({
                   <label
                     className={`full ${errors.responsibilities ? "has-error" : ""}`}
                   >
-                    <span>岗位职责（每行一条）*</span>
+                    <span>岗位职责与核心内容（每行一条，与下方能力要求合计至少 2 条）*</span>
                     <textarea
                       rows={6}
                       value={form.responsibilities}
                       onChange={(e) =>
                         change("responsibilities", e.target.value)
                       }
-                      placeholder="参与用户调研与需求整理&#10;协助运营数据分析与复盘"
+                      placeholder="协同公司自媒体的搭建与运营，为公司品牌发声&#10;负责公司新闻及各类文章撰写、各活动的拍摄剪辑"
                     />
                     {issue("responsibilities")}
                   </label>
                   <label
                     className={`full ${errors.requirements ? "has-error" : ""}`}
                   >
-                    <span>能力要求（每行一条）*</span>
+                    <span>能力与任职要求（每行一条，选填）</span>
                     <textarea
-                      rows={6}
+                      rows={5}
                       value={form.requirements}
                       onChange={(e) => change("requirements", e.target.value)}
-                      placeholder="具备清晰的沟通表达能力&#10;能够熟练使用常用办公软件"
+                      placeholder="优秀的文字撰写能力与活动策划能力，具有良好的审美水平（若上方已合并填写职责与要求，此处可留空）"
                     />
                     {issue("requirements")}
                   </label>
@@ -3615,11 +3700,18 @@ function EnterpriseProfile({
 }) {
   const old = record?.payload || {};
   const initialLogo = String(old.logo || old.logoUrl || "");
+  const formatTagsText = (v: unknown) =>
+    Array.isArray(v) ? v.join("、") : String(v || "");
   const [form, setForm] = useState({
     name: String(old.name || ""),
     industry: String(old.industry || ""),
     city: String(old.city || "长沙"),
+    slogan: String(old.slogan || ""),
+    foundedYear: String(old.foundedYear || ""),
     intro: String(old.intro || ""),
+    honors: formatTagsText(old.honors),
+    businessSegments: formatTagsText(old.businessSegments),
+    recruitQrCode: String(old.recruitQrCode || ""),
     website: String(old.website || ""),
     logo: initialLogo,
     creditCode: String(old.creditCode || ""),
@@ -3648,25 +3740,35 @@ function EnterpriseProfile({
       await syncSessionAvatar(r.url);
     }
   };
-  const requiredChecks = [
+  const qrUpload = async (file?: File) => {
+    if (!file) return;
+    const r = await upload(file, "media");
+    if (r?.url) change("recruitQrCode", r.url);
+  };
+  const completenessChecks = [
     Boolean(form.name.trim()),
     Boolean(form.industry.trim()),
-    form.intro.trim().length >= 20,
+    Boolean(form.city.trim()),
+    form.intro.trim().length >= 15,
     Boolean(effectiveLogo),
-    Boolean(form.contactName.trim()),
-    /^\S+@\S+\.\S+$/.test(form.contactEmail),
-    Boolean(form.contactPhone.trim()),
-    Boolean(form.address.trim()),
+    Boolean(form.slogan.trim() || form.honors.trim() || form.businessSegments.trim()),
+    Boolean(form.address.trim() || form.companySize.trim() || form.foundedYear.trim()),
+    Boolean(form.website.trim() || form.recruitQrCode.trim() || form.contactEmail.trim()),
   ];
   const completeness = Math.round(
-    (requiredChecks.filter(Boolean).length / requiredChecks.length) * 100,
+    (completenessChecks.filter(Boolean).length / completenessChecks.length) * 100,
   );
+  const honorChips = form.honors
+    .split(/[\n,，、；;]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
   const submit = async () => {
     setError("");
-    if (!form.name.trim() || !form.industry.trim()) return setError("请填写企业名称与所属行业");
-    if (form.intro.trim().length < 20) return setError("企业简介至少填写 20 个字");
-    if (!form.contactName.trim() || !form.contactPhone.trim() || !/^\S+@\S+\.\S+$/.test(form.contactEmail))
-      return setError("请完整填写内部联系人、电话和有效邮箱");
+    if (!form.name.trim() || !form.industry.trim() || !form.city.trim())
+      return setError("请完整填写必填项：企业名称、所属行业与所在城市");
+    if (form.intro.trim().length < 15) return setError("企业简介至少填写 15 个字");
+    if (form.contactEmail.trim() && !/^\S+@\S+\.\S+$/.test(form.contactEmail.trim()))
+      return setError("内部联系邮箱格式不正确（选填，如暂不填写可留空）");
     setSaving(true);
     const chosenLogo = form.logo.trim() || effectiveLogo;
     const id = await save("enterprise-profile", { ...form, logo: chosenLogo, logoUrl: chosenLogo, region: "湖南" }, record?.id);
@@ -3681,7 +3783,7 @@ function EnterpriseProfile({
       <Title
         eyebrow="HUNAN COMPANY PROFILE"
         title="企业资料与品牌标识"
-        desc="维护企业对外主页名片，可直接选用内置科技感企业徽标或上传自定义品牌 Logo。"
+        desc="仅企业名称、行业、城市与简介为必填；Slogan、创立年份、荣誉亮点、招募二维码及内部联系信息均为选填。"
         action={
           <button
             className="primary-btn"
@@ -3699,17 +3801,35 @@ function EnterpriseProfile({
             src={effectiveLogo}
             seed={form.name || "企业"}
             alt={`${form.name || "企业"} logo`}
-            style={{ width: "84px", height: "84px", borderRadius: "18px", objectFit: "cover" }}
+            style={{ width: "84px", height: "84px", borderRadius: "18px", objectFit: "contain", background: "#fff" }}
           />
           <small>PUBLIC COMPANY PROFILE PREVIEW</small>
           <h1>{form.name || "填写企业名称"}</h1>
-          <h2>{form.industry || "选择所属行业"}</h2>
-          <p>{form.intro || "补充企业简介后，学生将在机会详情中看到完整介绍。"}</p>
+          <h2>{[form.industry || "选择所属行业", form.foundedYear ? `创立于 ${form.foundedYear.replace(/年$/, "")} 年` : ""].filter(Boolean).join(" · ")}</h2>
+          {form.slogan.trim() && (
+            <p style={{ color: "#007a8c", fontWeight: 700, margin: "4px 0" }}>
+              “{form.slogan.trim()}”
+            </p>
+          )}
+          <p>{form.intro || "补充企业简介后，学生将在机会详情与企业公开主页中看到完整介绍。"}</p>
+          {honorChips.length > 0 && (
+            <div className="company-credit-tags profile-facts" style={{ marginTop: "6px" }}>
+              {honorChips.slice(0, 6).map((h) => (
+                <span key={h} style={{ background: "#f5f9ea", color: "#2d5932", border: "1px solid #cbe3b8" }}>✦ {h}</span>
+              ))}
+            </div>
+          )}
           <div className="company-credit-tags profile-facts">
             {[form.companySize, form.city, form.address]
               .filter((value) => value.trim())
               .map((value) => <span key={value}>{value}</span>)}
           </div>
+          {form.recruitQrCode && (
+            <div style={{ marginTop: "10px", display: "inline-grid", gap: "4px", justifyItems: "center", padding: "8px", borderRadius: "10px", background: "#f5fbf9", border: "1px solid #c6e6da" }}>
+              <img src={form.recruitQrCode} alt="招募二维码" style={{ width: "92px", height: "92px", objectFit: "contain", background: "#fff", borderRadius: "6px" }} />
+              <small style={{ fontSize: "11px", color: "#2c5a4f" }}>官方招募二维码</small>
+            </div>
+          )}
           {form.website && (
             <a href={form.website} target="_blank" rel="noreferrer">
               访问企业官网 ↗
@@ -3718,12 +3838,12 @@ function EnterpriseProfile({
         </section>
         <form onSubmit={(e) => e.preventDefault()}>
           <div className="profile-completeness-card">
-            <span><b>资料完整度 {completeness}%</b><small>完整资料有助于学生判断机会真实性</small></span>
+            <span><b>资料完整度 {completeness}%</b><small>带 * 为必填项，其余选填项可按企业实际情况补充</small></span>
             <i><em style={{ width: `${completeness}%` }} /></i>
           </div>
           {error && <p className="form-error">{error}</p>}
           <div className="media-upload" style={{ display: "grid", gap: "8px" }}>
-            <span style={{ fontWeight: 600, color: "#18303a" }}>企业品牌徽标 / Logo（支持内置科技徽标或自定义上传）</span>
+            <span style={{ fontWeight: 600, color: "#18303a" }}>企业品牌徽标 / Logo（选填，未上传自动启用内置科技徽标）</span>
             <TechAvatarPicker
               kind="enterprise"
               value={effectiveLogo}
@@ -3743,14 +3863,15 @@ function EnterpriseProfile({
             </label>
           </div>
           <label>
-            企业名称
+            企业名称 *
             <input
               value={form.name}
               onChange={(e) => change("name", e.target.value)}
+              placeholder="例如：高诺产业集团 / 高诺集团"
             />
           </label>
           <label>
-            所属行业
+            所属行业 *
             <select
               value={form.industry}
               onChange={(e) => change("industry", e.target.value)}
@@ -3760,45 +3881,96 @@ function EnterpriseProfile({
             </select>
           </label>
           <label>
-            所在城市
+            所在城市 / 区域 *
             <input
               value={form.city}
               onChange={(e) => change("city", e.target.value)}
+              placeholder="例如：长沙市岳麓区"
             />
           </label>
           <label>
-            企业规模
+            一句话品牌 / 招募 Slogan（选填）
+            <input
+              value={form.slogan}
+              onChange={(e) => change("slogan", e.target.value)}
+              placeholder="例如：土地更深广，种子好成长"
+            />
+          </label>
+          <label>
+            创立年份（选填）
+            <input
+              value={form.foundedYear}
+              onChange={(e) => change("foundedYear", e.target.value)}
+              placeholder="例如：2020年"
+            />
+          </label>
+          <label>
+            企业规模（选填）
             <select value={form.companySize} onChange={(e) => change("companySize", e.target.value)}>
-              <option value="">请选择企业规模</option><option>1-49人</option><option>50-199人</option><option>200-499人</option><option>500-999人</option><option>1000人以上</option>
+              <option value="">暂不填写</option><option>1-49人</option><option>50-199人</option><option>200-499人</option><option>500-999人</option><option>1000人以上</option>
             </select>
           </label>
           <label>
-            办公地址
-            <input value={form.address} onChange={(e) => change("address", e.target.value)} />
-          </label>
-          <label>
-            企业简介
+            企业简介 *（不少于 15 字）
             <textarea
               rows={5}
               value={form.intro}
               onChange={(e) => change("intro", e.target.value)}
+              placeholder="介绍企业定位、核心业务与人才成长土壤…"
             />
           </label>
-          <fieldset className="enterprise-private-fields">
-            <legend>内部联络信息（不在学生端公开）</legend>
-            <label>联系人<input value={form.contactName} onChange={(e) => change("contactName", e.target.value)} /></label>
-            <label>联系电话<input type="tel" value={form.contactPhone} onChange={(e) => change("contactPhone", e.target.value)} /></label>
-            <label>联系邮箱<input type="email" value={form.contactEmail} onChange={(e) => change("contactEmail", e.target.value)} /></label>
-            <label>统一社会信用代码（选填）<input value={form.creditCode} onChange={(e) => change("creditCode", e.target.value)} /></label>
-          </fieldset>
           <label>
-            企业官网
+            核心业务板块（选填，用顿号或换行分隔）
+            <input
+              value={form.businessSegments}
+              onChange={(e) => change("businessSegments", e.target.value)}
+              placeholder="例如：再生铜精深加工、产业装备研发制造、供应链金融服务"
+            />
+          </label>
+          <label>
+            企业荣誉与资质亮点（选填，用顿号或换行分隔）
+            <textarea
+              rows={2}
+              value={form.honors}
+              onChange={(e) => change("honors", e.target.value)}
+              placeholder="例如：湖南企业百强、湖南制造业企业百强、湖南省绿色工厂"
+            />
+          </label>
+          <label>
+            详细办公地址（选填）
+            <input value={form.address} onChange={(e) => change("address", e.target.value)} placeholder="例如：长沙市岳麓区…" />
+          </label>
+          <label>
+            企业官网链接（选填）
             <input
               type="url"
               value={form.website}
               onChange={(e) => change("website", e.target.value)}
+              placeholder="https://"
             />
           </label>
+          <div className="media-upload" style={{ display: "grid", gap: "8px", padding: "12px", borderRadius: "10px", background: "#f6fbf9", border: "1px solid #cbe4da" }}>
+            <span style={{ fontWeight: 600, color: "#18303a" }}>企业通用招募 / 报名二维码（选填，上传后可在企业主页与无邮箱岗位自动展示）</span>
+            <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+              <label className="v3-btn v3-btn-secondary v3-btn-sm" style={{ cursor: "pointer" }}>
+                上传招募二维码
+                <input hidden type="file" accept="image/*" onChange={(e) => qrUpload(e.target.files?.[0])} />
+              </label>
+              {form.recruitQrCode && (
+                <>
+                  <img src={form.recruitQrCode} alt="二维码预览" style={{ width: "48px", height: "48px", objectFit: "contain", background: "#fff", borderRadius: "6px", border: "1px solid #d5e5df" }} />
+                  <button type="button" className="danger-text-btn" onClick={() => change("recruitQrCode", "")}>移除</button>
+                </>
+              )}
+            </div>
+          </div>
+          <fieldset className="enterprise-private-fields">
+            <legend>内部联络信息（不在学生端公开）· 全部选填</legend>
+            <label>联系人（选填）<input value={form.contactName} onChange={(e) => change("contactName", e.target.value)} /></label>
+            <label>联系电话（选填）<input type="tel" value={form.contactPhone} onChange={(e) => change("contactPhone", e.target.value)} /></label>
+            <label>联系邮箱（选填）<input type="email" value={form.contactEmail} onChange={(e) => change("contactEmail", e.target.value)} /></label>
+            <label>统一社会信用代码（选填）<input value={form.creditCode} onChange={(e) => change("creditCode", e.target.value)} placeholder="18 位统一社会信用代码（选填）" /></label>
+          </fieldset>
         </form>
       </div>
     </>

@@ -1,3 +1,4 @@
+/* eslint-disable @next/next/no-img-element */
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
@@ -14,8 +15,8 @@ import {
 } from "../../../lib/catalog/student-opportunity-url";
 import type { StudentFavorite } from "./useStudentData";
 
-const jobCategories = ["全部类别", "产品运营", "技术研发", "数据分析", "品牌内容", "智能制造", "金融与商业", "项目实践", "公益实践"];
-const degreeOptions = ["全部学历", "大专", "本科", "硕士", "博士"];
+const jobCategories = ["全部类别", "产品运营", "技术研发", "数据分析", "品牌内容", "数字化与AI", "智能制造", "金融与商业", "综合职能", "项目实践", "公益实践"];
+const degreeOptions = ["全部学历", "不限", "大专", "本科", "硕士", "博士"];
 const salaryPresets = [
   { label: "薪资不限", min: 0, max: 500 },
   { label: "100–150 元/天", min: 100, max: 150 },
@@ -221,8 +222,9 @@ export default function OpportunityBrowser({
               <SafeAvatarImg kind="enterprise" src={job.logoUrl} seed={job.company} alt={job.company} />
             </div>
             <div>
-              <div style={{ display: "flex", gap: "8px", alignItems: "center", marginBottom: "4px" }}>
+              <div style={{ display: "flex", gap: "8px", alignItems: "center", marginBottom: "4px", flexWrap: "wrap" }}>
                 <span className="v3-badge v3-badge-neutral">{job.jobCategory}</span>
+                {job.programName && <span className="v3-badge v3-badge-star-partner">✦ {job.programName}</span>}
                 <span style={{ fontSize: "13px", color: "#008b9c", fontWeight: 500 }}>{job.company}</span>
               </div>
               <h3 style={{ margin: 0, fontSize: "16px", fontWeight: 600 }}>
@@ -238,12 +240,19 @@ export default function OpportunityBrowser({
             <div>
               <p style={{ margin: "0 0 4px", fontSize: "13px", color: "#4e6872" }}>{job.summary}</p>
               <small style={{ fontSize: "12px", color: "#738b94" }}>
-                {[job.city || "长沙", job.mode, job.duration, job.salary || "薪资面议", `HR邮箱：${job.contactEmail}`].filter(Boolean).join(" · ")}
+                {[
+                  job.city || "长沙",
+                  job.mode,
+                  job.duration,
+                  job.salary || "薪资面议",
+                  job.returnOffer ? "可转正" : "",
+                  job.contactEmail ? `HR邮箱：${job.contactEmail}` : job.applyQrCode ? "支持扫码报名" : job.applyUrl ? "支持在线网申" : "",
+                ].filter(Boolean).join(" · ")}
               </small>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
               <button type="button" className="v3-btn v3-btn-primary v3-btn-sm" onClick={() => setApplyJob(job)}>
-                发送邮件投递
+                {job.applyQrCode && !job.contactEmail ? "扫码投递" : "立即投递"}
               </button>
               <button type="button" className="v3-btn v3-btn-secondary v3-btn-sm" onClick={() => onNavigate("opportunities", job.id, true)}>
                 详情
@@ -281,15 +290,26 @@ export default function OpportunityBrowser({
       >
         {selected && (
           <div style={{ display: "grid", gap: "16px" }}>
-            <div style={{ padding: "12px 14px", borderRadius: "8px", background: "#f5f8f9", border: "1px solid #d7e2e5", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "12px" }}>
-              <div>
-                <small style={{ display: "block", fontSize: "11px", color: "#557078" }}>HR 简历接收邮箱</small>
-                <strong style={{ fontSize: "14px", color: "#22404d" }}>{selected.contactEmail}</strong>
+            {selected.applyQrCode && (
+              <div style={{ padding: "12px 14px", borderRadius: "10px", background: "#f5fbf9", border: "1px solid #bce4d4", display: "flex", alignItems: "center", gap: "14px" }}>
+                <img src={selected.applyQrCode} alt="报名二维码" style={{ width: "108px", height: "108px", objectFit: "contain", background: "#fff", borderRadius: "8px", padding: "4px", border: "1px solid #d4e8df" }} />
+                <div>
+                  <strong style={{ display: "block", fontSize: "14px", color: "#0e3d33" }}>官方扫码投递通道</strong>
+                  <span style={{ fontSize: "12.5px", color: "#42685e" }}>{selected.applyNote || "手机微信扫码即可填写企业实习申请表，并可点击下方登记平台投递记录。"}</span>
+                </div>
               </div>
-              <button type="button" className="v3-btn v3-btn-primary v3-btn-sm" onClick={() => setApplyJob(selected)}>
-                多邮箱直达投递
-              </button>
-            </div>
+            )}
+            {selected.contactEmail && (
+              <div style={{ padding: "12px 14px", borderRadius: "8px", background: "#f5f8f9", border: "1px solid #d7e2e5", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "12px" }}>
+                <div>
+                  <small style={{ display: "block", fontSize: "11px", color: "#557078" }}>HR 简历接收邮箱</small>
+                  <strong style={{ fontSize: "14px", color: "#22404d" }}>{selected.contactEmail}</strong>
+                </div>
+                <button type="button" className="v3-btn v3-btn-primary v3-btn-sm" onClick={() => setApplyJob(selected)}>
+                  多邮箱直达投递
+                </button>
+              </div>
+            )}
             <div>
               <h4 style={{ margin: "0 0 6px", color: "#18303a" }}>岗位简介</h4>
               <p style={{ margin: 0, fontSize: "14px", lineHeight: 1.7, color: "#22404d" }}>{selected.summary}</p>
@@ -300,12 +320,14 @@ export default function OpportunityBrowser({
                 {selected.responsibilities.map((r) => <li key={r}>{r}</li>)}
               </ol>
             </div>
-            <div>
-              <h4 style={{ margin: "0 0 6px", color: "#18303a" }}>能力要求</h4>
-              <ul style={{ margin: 0, paddingLeft: "20px", display: "grid", gap: "6px", fontSize: "14px", lineHeight: 1.65 }}>
-                {selected.requirements.map((r) => <li key={r}>{r}</li>)}
-              </ul>
-            </div>
+            {selected.requirements.length > 0 && (
+              <div>
+                <h4 style={{ margin: "0 0 6px", color: "#18303a" }}>能力要求</h4>
+                <ul style={{ margin: 0, paddingLeft: "20px", display: "grid", gap: "6px", fontSize: "14px", lineHeight: 1.65 }}>
+                  {selected.requirements.map((r) => <li key={r}>{r}</li>)}
+                </ul>
+              </div>
+            )}
           </div>
         )}
       </SidePanel>

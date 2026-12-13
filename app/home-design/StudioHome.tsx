@@ -529,9 +529,10 @@ export default function StudioHome() {
     setSliderProgress(Math.min(1, Math.max(0, el.scrollLeft / max)));
   };
 
-  const handleContactSubmit = (e: FormEvent<HTMLFormElement>) => {
+  const handleContactSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const fd = new FormData(e.currentTarget);
+    const formEl = e.currentTarget;
+    const fd = new FormData(formEl);
     const name = String(fd.get("name") || "").trim();
     const role = String(fd.get("role") || "合作企业 / HR");
     const email = String(fd.get("email") || "").trim();
@@ -539,6 +540,20 @@ export default function StudioHome() {
     const subject = `【星光计划官网咨询】${role} - ${name || email}`;
     const body = `称呼/机构：${name || "未填写"}\n身份：${role}\n联系邮箱：${email}\n\n咨询与合作说明：\n${message || "希望进一步了解星光计划合作与参与方式。"}`;
     navigator.clipboard?.writeText(`收件人：ruthyanghao@hotmail.com\n主题：${subject}\n\n${body}`).catch(() => {});
+    try {
+      const res = await fetch("/api/inquiries", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name, role, email, message }),
+      });
+      if (res.ok) {
+        formEl.reset();
+        setContactMsg("✓ 你的合作与咨询信息已提交至星光计划管理后台，项目组将尽快与你联系（同时已复制邮件内容至剪贴板）。");
+        return;
+      }
+    } catch {
+      /* fallback to mailto */
+    }
     window.location.href = `mailto:ruthyanghao@hotmail.com?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
     setContactMsg("已为你唤起邮件客户端（同时已将咨询内容复制至剪贴板，亦可直接发送至 ruthyanghao@hotmail.com）。");
   };

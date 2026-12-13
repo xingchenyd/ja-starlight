@@ -84,8 +84,10 @@ export async function POST(request: Request) {
     "技术研发",
     "数据分析",
     "品牌内容",
+    "数字化与AI",
     "智能制造",
     "金融与商业",
+    "综合职能",
     "项目实践",
     "公益实践",
   ];
@@ -165,18 +167,20 @@ export async function POST(request: Request) {
     } else {
       payload.submittedAt = new Date().toISOString();
     }
+    const hasEmail = /^\S+@\S+\.\S+$/.test(String(payload.contactEmail || ""));
+    const hasQr = Boolean(String(payload.applyQrCode || "").trim());
+    const hasUrl = /^https?:\/\//i.test(String(payload.applyUrl || "").trim());
+    const respList = Array.isArray(payload.responsibilities) ? payload.responsibilities : [];
+    const reqList = Array.isArray(payload.requirements) ? payload.requirements : [];
     if (
       !isDraft &&
       (!String(payload.title || "").trim() ||
         !String(payload.company || "").trim() ||
-        !/^\S+@\S+\.\S+$/.test(String(payload.contactEmail || "")) ||
-        !Array.isArray(payload.responsibilities) ||
-        payload.responsibilities.length < 2 ||
-        !Array.isArray(payload.requirements) ||
-        payload.requirements.length < 2)
+        (!hasEmail && !hasQr && !hasUrl) ||
+        respList.length + reqList.length < 2)
     )
       return Response.json(
-        { error: "请完整填写实习名称、企业、HR 投递邮箱、至少两条岗位职责与两项能力要求" },
+        { error: "请填写岗位名称、企业名称、至少两条职责/要求，并配置投递邮箱、报名二维码或网申链接（三选一）" },
         { status: 400 },
       );
   }
@@ -207,19 +211,23 @@ export async function POST(request: Request) {
     if (
       !String(payload.name || "").trim() ||
       !String(payload.industry || "").trim() ||
-      String(payload.intro || "").trim().length < 20 ||
-      !String(payload.contactName || "").trim() ||
-      !String(payload.contactPhone || "").trim() ||
-      !/^\S+@\S+\.\S+$/.test(String(payload.contactEmail || ""))
+      String(payload.intro || "").trim().length < 15
     )
       return Response.json(
-        { error: "请完整填写企业名称、行业、简介（不少于 20 字）与内部联系信息" },
+        { error: "请完整填写必填项：企业名称、所属行业与企业简介（不少于 15 字）" },
         { status: 400 },
       );
-    const creditCode = String(payload.creditCode || "").trim();
+    const contactEmail = String(payload.contactEmail || "").trim();
+    if (contactEmail && !/^\S+@\S+\.\S+$/.test(contactEmail))
+      return Response.json(
+        { error: "内部联系邮箱格式不正确（如暂不填写可留空）" },
+        { status: 400 },
+      );
+    const creditCode = String(payload.creditCode || "").trim().toUpperCase();
+    payload.creditCode = creditCode;
     if (creditCode && !/^[0-9A-Z]{18}$/.test(creditCode))
       return Response.json(
-        { error: "统一社会信用代码应为 18 位大写字母或数字" },
+        { error: "统一社会信用代码应为 18 位大写字母或数字（选填，不填可留空）" },
         { status: 400 },
       );
   }

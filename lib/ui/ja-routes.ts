@@ -4,9 +4,11 @@ export const JA_TABS = [
   "publish-activities",
   "review",
   "operations",
+  "accounts",
   "keys",
   "system",
   "security",
+  "ecosystem",
 ] as const;
 
 export type JATab = (typeof JA_TABS)[number];

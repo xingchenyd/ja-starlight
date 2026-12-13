@@ -171,6 +171,7 @@ export default function HomeSections() {
                 <div className="v3-light-job-main">
                   <div className="v3-light-job-badges">
                     <span className="v3-badge v3-badge-official">{job.jobCategory}</span>
+                    {job.programName && <span className="v3-badge v3-badge-star-partner">✦ {job.programName}</span>}
                     <a className="v3-company-link" href={`/companies/${encodeURIComponent(job.company)}`}>
                       {job.company}
                     </a>
@@ -182,7 +183,14 @@ export default function HomeSections() {
                 <div className="v3-light-job-meta">
                   <p>{job.summary}</p>
                   <small>
-                    {[job.city || "长沙", job.mode, job.duration, job.salary || "薪资面议", `HR邮箱：${job.contactEmail}`].filter(Boolean).join(" · ")}
+                    {[
+                      job.city || "长沙",
+                      job.mode,
+                      job.duration,
+                      job.salary || "薪资面议",
+                      job.returnOffer ? "可转正" : "",
+                      job.contactEmail ? `HR邮箱：${job.contactEmail}` : job.applyQrCode ? "支持扫码投递" : job.applyUrl ? "支持在线网申" : "",
+                    ].filter(Boolean).join(" · ")}
                   </small>
                 </div>
                 <div className="v3-job-cta">
