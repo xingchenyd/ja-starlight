@@ -1,0 +1,105 @@
+name: Provision Partner Enterprise (Sealed)
+
+on:
+  workflow_dispatch:
+    inputs:
+      pubkey_b64:
+        description: "Base64 PEM RSA-2048 public key to encrypt provisioned enterprise credentials"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  provision:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Prepare SSH credentials
+        env:
+          SSH_KEY: ${{ secrets.STAR_PLAN_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+
+      - name: Transfer script + assets and run sealed provisioning on production host
+        env:
+          SSH_TARGET: ${{ secrets.STAR_PLAN_SSH_HOST }}
+          PUB_B64: ${{ inputs.pubkey_b64 }}
+        run: |
+          mkdir -p /tmp/gaoluo-pkg/assets
+          cp scripts/provision-gaoluo.mjs /tmp/gaoluo-pkg/
+          cp scripts/assets/gaoluo-logo.png /tmp/gaoluo-pkg/assets/
+          cp scripts/assets/gaoluo-qr.png /tmp/gaoluo-pkg/assets/
+          printf '%s' "$PUB_B64" > /tmp/gaoluo-pkg/pubkey.b64
+          tar -cf /tmp/gaoluo-pkg.tar -C /tmp/gaoluo-pkg .
+
+          cat << 'EOF' > /tmp/run-sealed.mjs
+          import { spawn } from "node:child_process";
+          import { createReadStream } from "node:fs";
+
+          const sshTarget = process.env.SSH_TARGET;
+          const stageDir = "/tmp/star-plan-gaoluo-prov";
+          const remoteCmd = [
+            "set -euo pipefail",
+            "echo __READY__",
+            `STAGE='${stageDir}'`,
+            'rm -rf "$STAGE" && mkdir -m 700 "$STAGE"',
+            "trap 'rm -rf \"$STAGE\"' EXIT",
+            'tar -xf - -C "$STAGE"',
+            'PUB_B64=$(cat "$STAGE/pubkey.b64")',
+            'sudo -n /opt/node-v24.20.0-linux-x64/bin/node "$STAGE/provision-gaoluo.mjs" /etc/star-plan/runtime.json "$STAGE/assets" "$PUB_B64"',
+            "echo __PROV_DONE__",
+          ].join(" && ");
+
+          const child = spawn(
+            "ssh",
+            [
+              "-T",
+              "-i",
+              `${process.env.HOME}/.ssh/id_deploy`,
+              "-o",
+              "BatchMode=yes",
+              "-o",
+              "StrictHostKeyChecking=accept-new",
+              "-o",
+              "ConnectTimeout=20",
+              sshTarget,
+              remoteCmd,
+            ],
+            { stdio: ["pipe", "pipe", "pipe"] },
+          );
+
+          let started = false;
+          let fullOut = "";
+          const onData = (buf) => {
+            const text = buf.toString("utf8");
+            fullOut += text;
+            const cleaned = text
+              .split(/\r?\n/)
+              .filter((l) => !l.includes("██") && !l.includes("up.yd.qcloud.com/qr/") && !l.includes("****") && !l.includes("微信扫码"))
+              .join("\n")
+              .trim();
+            if (cleaned) console.log(cleaned);
+            if (!started && fullOut.includes("__READY__")) {
+              started = true;
+              createReadStream("/tmp/gaoluo-pkg.tar").pipe(child.stdin);
+            }
+          };
+
+          child.stdout.on("data", onData);
+          child.stderr.on("data", onData);
+          child.on("close", (code) => {
+            if (code !== 0 || !fullOut.includes("__PROV_DONE__")) {
+              process.exit(code || 1);
+            }
+          });
+          EOF
+
+          node /tmp/run-sealed.mjs
